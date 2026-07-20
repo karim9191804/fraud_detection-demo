@@ -1,28 +1,36 @@
 """
-demo/send_10_transactions.py — Envoie 10 transactions variées via API JWT.
+demo/send_10_transactions.py -- Submit a configurable number of synthetic
+transactions to an authorized demo API deployment and print a filtered
+summary of the results.
 
-NOTE (public showcase repo): ce script est fourni à titre illustratif pour montrer
-le format des requêtes et la variété des scénarios testés (paiements légitimes,
-dépôts AML, fraude géo/vélocité). Il nécessite un déploiement du pipeline complet
-(privé) pour fonctionner — il n'y a pas de serveur public à l'adresse par défaut.
+This is a reference client only. It requires a deployment you have been
+authorized to use -- there is no public API endpoint included in this
+repository. All transaction data generated here is synthetic.
 
-Usage :
-    python demo/send_10_transactions.py
+Configuration (in order of priority):
+    1. Command-line arguments
+    2. Environment variables (FRAUD_DEMO_API_URL / FRAUD_DEMO_API_KEY /
+       FRAUD_DEMO_TOKEN / FRAUD_DEMO_TIMEOUT_SECONDS)
+    3. Neither provided -> the script exits with a clear error message.
 
-Variables d'environnement :
-    FRAUD_API_KEY  (depuis .env)
-    API_HOST       (défaut: http://localhost:8000)
+Usage:
+    python demo/send_10_transactions.py --api-url https://demo-api.example.com --api-key <key>
+    python demo/send_10_transactions.py --api-url https://demo-api.example.com --token <token> --count 5
 """
 
-import json
+from __future__ import annotations
+
+import argparse
+import datetime as dt
 import os
 import sys
 import time
+from typing import NoReturn, Optional
 
 try:
     import requests
 except ImportError:
-    print("pip install requests")
+    print("ERROR: 'requests' is not installed. Run: pip install -r requirements-demo.txt")
     sys.exit(1)
 
 try:
@@ -31,147 +39,157 @@ try:
 except ImportError:
     pass
 
-HOST    = os.getenv("API_HOST", "http://localhost:8000")
-API_KEY = os.getenv("FRAUD_API_KEY", "")
-
-TRANSACTIONS = [
-    # 1 — Paiement légitime normal
-    {"amount": 120.0,  "tx_type": "payment",  "location": "Tunis",
-     "merchant": "Carrefour Tunis", "device": "iPhone 14",
-     "account_from": "TN59-1001-0001", "account_to": "TN59-2001-0001",
-     "velocity_1h": 1.0, "velocity_24h": 2.0,
-     "velocity_alert": False, "impossible_geo": False},
-
-    # 2 — Paiement montant moyen
-    {"amount": 850.0,  "tx_type": "payment",  "location": "Sfax",
-     "merchant": "BIAT ATM", "device": "Samsung Galaxy",
-     "account_from": "TN59-1002-0001", "account_to": "TN59-2002-0001",
-     "velocity_1h": 1.0, "velocity_24h": 3.0,
-     "velocity_alert": False, "impossible_geo": False},
-
-    # 3 — Dépôt normal sous seuil BCT
-    {"amount": 3500.0, "tx_type": "deposit",  "is_deposit": True,
-     "location": "Sousse", "merchant": "Banque Zitouna",
-     "account_from": "CASH", "account_to": "TN59-3001-0001",
-     "velocity_1h": 1.0, "velocity_24h": 1.0,
-     "velocity_alert": False, "impossible_geo": False},
-
-    # 4 — Paiement suspect : velocity élevée
-    {"amount": 2200.0, "tx_type": "payment",  "location": "Tunis",
-     "merchant": "Electronic Shop", "device": "Unknown Device",
-     "account_from": "TN59-1004-0001", "account_to": "TN59-2004-0001",
-     "velocity_1h": 8.0, "velocity_24h": 15.0,
-     "velocity_alert": True, "impossible_geo": False,
-     "extra": {"night_deep": 0, "country_risk": 0.1}},
-
-    # 5 — Paiement fraude : geo impossible + nuit
-    {"amount": 4800.0, "tx_type": "payment",  "location": "Dubai",
-     "merchant": "Crypto Exchange", "device": "Unknown",
-     "account_from": "TN59-1005-0001", "account_to": "TN59-9999-0001",
-     "velocity_1h": 12.0, "velocity_24h": 22.0,
-     "velocity_alert": True, "impossible_geo": True,
-     "extra": {"night_deep": 1, "country_risk": 0.9, "distance_km": 3200.0}},
-
-    # 6 — Dépôt AML structuré (proche seuil BCT 8000 TND)
-    {"amount": 7850.0, "tx_type": "deposit",  "is_deposit": True,
-     "location": "Tunis", "merchant": "STB Agence",
-     "account_from": "CASH", "account_to": "TN59-4001-0001",
-     "velocity_1h": 1.0, "velocity_24h": 2.0,
-     "velocity_alert": False, "impossible_geo": False},
-
-    # 7 — Paiement légitime haut montant
-    {"amount": 12000.0, "tx_type": "payment", "location": "Tunis",
-     "merchant": "Automobile Concessionnaire", "device": "Desktop Chrome",
-     "account_from": "TN59-1007-0001", "account_to": "TN59-2007-0001",
-     "velocity_1h": 1.0, "velocity_24h": 1.0,
-     "velocity_alert": False, "impossible_geo": False},
-
-    # 8 — Transfert international suspect
-    {"amount": 9500.0, "tx_type": "payment",  "location": "Moscou",
-     "merchant": "Wire Transfer", "device": "VPN Client",
-     "account_from": "TN59-1008-0001", "account_to": "TN59-9998-0002",
-     "velocity_1h": 3.0, "velocity_24h": 5.0,
-     "velocity_alert": False, "impossible_geo": True,
-     "extra": {"country_risk": 0.85, "merchant_risk": 0.9}},
-
-    # 9 — Paiement e-commerce normal
-    {"amount": 340.0,  "tx_type": "payment",  "location": "Ariana",
-     "merchant": "Jumia Tunisia", "device": "Firefox Mobile",
-     "account_from": "TN59-1009-0001", "account_to": "TN59-2009-0001",
-     "velocity_1h": 2.0, "velocity_24h": 4.0,
-     "velocity_alert": False, "impossible_geo": False},
-
-    # 10 — Dépôt montant élevé (au-dessus seuil BCT 30000 TND)
-    {"amount": 32000.0, "tx_type": "deposit", "is_deposit": True,
-     "location": "Tunis", "merchant": "Amen Bank Siège",
-     "account_from": "CASH", "account_to": "TN59-5001-0001",
-     "velocity_1h": 1.0, "velocity_24h": 1.0,
-     "velocity_alert": False, "impossible_geo": False},
-]
+DEFAULT_TIMEOUT_SECONDS = 15.0
+DEFAULT_COUNT = 10
+MAX_COUNT = 50
+DEFAULT_DELAY_SECONDS = 0.3
 
 
-def get_token(api_key: str) -> str:
-    resp = requests.post(f"{HOST}/auth/token",
-                         json={"api_key": api_key}, timeout=10)
-    if resp.status_code != 200:
-        print(f"ERREUR auth: {resp.status_code} — {resp.text}")
-        sys.exit(1)
-    return resp.json()["access_token"]
+def fail(message: str) -> NoReturn:
+    print(f"ERROR: {message}")
+    sys.exit(1)
 
 
-def main():
-    if not API_KEY:
-        print("ERREUR: FRAUD_API_KEY non défini")
-        sys.exit(1)
+def normalize_api_url(url: str) -> str:
+    return url.rstrip("/")
 
-    print(f"\n=== Sprint 2 — 10 Transactions Test ===")
-    print(f"API: {HOST}\n")
 
-    token = get_token(API_KEY)
-    print(f"Token JWT obtenu ({len(token)} chars)\n")
+def build_synthetic_transaction(index: int) -> dict:
+    """Build a fully synthetic, minimal transaction payload for demo purposes."""
+    amount = round(100.0 + ((index * 137) % 5000), 2)
+    return {
+        "transaction_id": f"DEMO-TX-{index:04d}",
+        "source_account": f"DEMO-SOURCE-{index:03d}",
+        "destination_account": f"DEMO-DEST-{index:03d}",
+        "amount": amount,
+        "currency": "TND",
+        "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
 
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
-    results   = []
-    tx_ids    = []
-    errors    = []
+def obtain_token(api_url: str, api_key: str, timeout: float) -> str:
+    try:
+        resp = requests.post(
+            f"{api_url}/auth/token",
+            json={"api_key": api_key},
+            timeout=timeout,
+        )
+    except requests.exceptions.RequestException as exc:
+        fail(f"Could not reach {api_url}/auth/token ({exc})")
 
-    for i, tx in enumerate(TRANSACTIONS, 1):
-        try:
-            resp = requests.post(f"{HOST}/transactions",
-                                 headers=headers, json=tx, timeout=30)
-            if resp.status_code == 200:
-                data  = resp.json()
-                tx_id = data.get("tx_id", "?")
-                tx_ids.append(tx_id)
-                results.append(("PASS", i, tx["amount"], tx["tx_type"], tx_id))
-                print(f"  TX {i:2d} [{tx['tx_type']:8s}] {tx['amount']:8.1f} TND → ACCEPTED  tx_id={tx_id}")
-            else:
-                errors.append((i, resp.status_code, resp.text[:100]))
-                results.append(("FAIL", i, tx["amount"], tx["tx_type"], f"HTTP {resp.status_code}"))
-                print(f"  TX {i:2d} [{tx['tx_type']:8s}] {tx['amount']:8.1f} TND → ERREUR {resp.status_code}: {resp.text[:80]}")
-        except Exception as e:
-            errors.append((i, 0, str(e)))
-            results.append(("FAIL", i, tx["amount"], tx["tx_type"], str(e)[:60]))
-            print(f"  TX {i:2d} → EXCEPTION: {e}")
+    if resp.status_code == 401:
+        fail("Authentication failed: the provided API key was rejected.")
+    if not resp.ok:
+        fail(f"Unexpected response from /auth/token: HTTP {resp.status_code}")
 
-        time.sleep(0.3)  # 0.3s entre transactions (< 2 tx/s rate limit Kafka)
+    try:
+        return resp.json()["access_token"]
+    except (ValueError, KeyError):
+        fail("The /auth/token response did not include an access_token field.")
 
-    n_pass = sum(1 for r in results if r[0] == "PASS")
-    n_fail = len(results) - n_pass
 
-    print(f"\n{'='*50}")
-    print(f"Résultat : {n_pass}/10 PASS, {n_fail}/10 FAIL")
-    print(f"tx_ids envoyés : {tx_ids}")
+def filter_public_response(status_code: int, body: Optional[dict]) -> dict:
+    """Keep only fields safe for public display -- never internal scoring detail."""
+    if not isinstance(body, dict):
+        return {
+            "http_status": status_code,
+            "message": "Transaction processed, but the response format was not recognized by the public client.",
+        }
 
-    if errors:
-        print(f"\nErreurs :")
-        for tx_num, code, msg in errors:
-            print(f"  TX {tx_num}: HTTP {code} — {msg}")
+    filtered: dict = {"http_status": status_code}
+    for key in ("transaction_id", "status", "decision", "message"):
+        if key in body:
+            filtered[key] = body[key]
 
-    return n_pass, n_fail, tx_ids
+    if len(filtered) == 1:
+        filtered["message"] = (
+            "Transaction processed, but the response format was not recognized by the public client."
+        )
+
+    return filtered
+
+
+def submit_transaction(api_url: str, token: str, timeout: float, tx: dict) -> dict:
+    try:
+        resp = requests.post(
+            f"{api_url}/transactions",
+            headers={"Authorization": f"Bearer {token}"},
+            json=tx,
+            timeout=timeout,
+        )
+    except requests.exceptions.RequestException as exc:
+        return {"http_status": 0, "message": f"Network error: {exc}"}
+
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+
+    return filter_public_response(resp.status_code, body)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Submit synthetic transactions to an authorized demo API deployment."
+    )
+    parser.add_argument("--api-url", default=os.getenv("FRAUD_DEMO_API_URL"),
+                         help="Base URL of the demo API deployment (or set FRAUD_DEMO_API_URL).")
+    parser.add_argument("--api-key", default=os.getenv("FRAUD_DEMO_API_KEY"),
+                         help="API key used to obtain a token, if --token is not provided (or set FRAUD_DEMO_API_KEY).")
+    parser.add_argument("--token", default=os.getenv("FRAUD_DEMO_TOKEN"),
+                         help="Reuse an existing bearer token instead of authenticating (or set FRAUD_DEMO_TOKEN).")
+    parser.add_argument("--count", type=int, default=DEFAULT_COUNT,
+                         help=f"Number of synthetic transactions to send (1-{MAX_COUNT}, default: {DEFAULT_COUNT}).")
+    parser.add_argument("--delay", type=float, default=DEFAULT_DELAY_SECONDS,
+                         help=f"Delay in seconds between requests (default: {DEFAULT_DELAY_SECONDS}).")
+    parser.add_argument("--timeout", type=float,
+                         default=float(os.getenv("FRAUD_DEMO_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)),
+                         help=f"HTTP timeout in seconds (default: {DEFAULT_TIMEOUT_SECONDS}).")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+
+    if not args.api_url:
+        fail("No demo API URL provided. Use --api-url or set FRAUD_DEMO_API_URL.")
+    if not (1 <= args.count <= MAX_COUNT):
+        fail(f"--count must be between 1 and {MAX_COUNT}.")
+
+    api_url = normalize_api_url(args.api_url)
+
+    if args.token:
+        token = args.token
+    elif args.api_key:
+        token = obtain_token(api_url, args.api_key, args.timeout)
+    else:
+        fail(
+            "No credentials provided. Use --token/FRAUD_DEMO_TOKEN to reuse an "
+            "existing token, or --api-key/FRAUD_DEMO_API_KEY to obtain one."
+        )
+
+    print(f"Submitting {args.count} synthetic transaction(s) to the configured demo deployment...\n")
+
+    successes = 0
+    failures = 0
+
+    for i in range(1, args.count + 1):
+        tx = build_synthetic_transaction(i)
+        result = submit_transaction(api_url, token, args.timeout, tx)
+
+        ok = 200 <= result.get("http_status", 0) < 300
+        successes += int(ok)
+        failures += int(not ok)
+
+        label = "OK  " if ok else "FAIL"
+        print(f"  [{label}] {tx['transaction_id']} -> {result}")
+
+        if i < args.count:
+            time.sleep(args.delay)
+
+    print(f"\nSummary: {successes} succeeded, {failures} failed, {args.count} total.")
+    sys.exit(0 if failures == 0 else 1)
 
 
 if __name__ == "__main__":
-    n_pass, n_fail, tx_ids = main()
-    sys.exit(0 if n_fail == 0 else 1)
+    main()
