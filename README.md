@@ -1,5 +1,15 @@
 # Fraud Detection Demo Platform
 
+[![Public demo CI](https://github.com/karim9191804/fraud_detection-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/karim9191804/fraud_detection-demo/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-standalone%20demo-009688)](https://fastapi.tiangolo.com/)
+[![Tests](https://img.shields.io/badge/tests-34%20passing-brightgreen)](tests/)
+[![Public tree](https://img.shields.io/badge/public%20tree-validated-brightgreen)](ci/validate_public_tree.py)
+
+> CI is fully automated through GitHub Actions. Repository publication is
+> controlled. The demo API is not automatically deployed to a public cloud
+> service.
+
 *A sanitized end-to-end showcase for transaction risk analysis, graph-based
 behavioral signals, configurable business rules, REST APIs, operational
 dashboards, and CI/CD.*
@@ -247,7 +257,27 @@ The exact request schema for Mode 2 depends on the authorized demo
 environment you are connecting to. Mode 1 uses its own, independent schema
 — see [`src/fraud_demo/schemas.py`](src/fraud_demo/schemas.py).
 
-## 12. Screenshots
+## 12. Standalone Public Demo Screenshots
+
+Captured directly from the self-contained Mode 1 demo (`src/fraud_demo/`),
+running locally against fully synthetic data only. No private system,
+model, or deployment is involved in any of these.
+
+<table>
+<tr><td><img src="screenshots/standalone_01_swagger.png" width="420"></td><td>Interactive Swagger UI (<code>/docs</code>) listing the three demo endpoints.</td></tr>
+<tr><td><img src="screenshots/standalone_02_health.png" width="420"></td><td><code>GET /health</code> — liveness check.</td></tr>
+<tr><td><img src="screenshots/standalone_03_info.png" width="420"></td><td><code>GET /demo/info</code> — demo metadata and disclaimer.</td></tr>
+<tr><td><img src="screenshots/standalone_04_allow.png" width="420"></td><td><code>POST /predict</code> — synthetic transaction resulting in an <strong>ALLOW</strong> decision.</td></tr>
+<tr><td><img src="screenshots/standalone_05_review.png" width="420"></td><td><code>POST /predict</code> — synthetic transaction resulting in a <strong>REVIEW</strong> decision.</td></tr>
+<tr><td><img src="screenshots/standalone_06_block.png" width="420"></td><td><code>POST /predict</code> — synthetic transaction resulting in a <strong>BLOCK</strong> decision.</td></tr>
+</table>
+
+## 13. Sanitized Private-System Showcase Screenshots
+
+Filtered captures of the **private** operator dashboard, reviewed to
+exclude internal identifiers, exact model weights, and infrastructure
+details — see [`docs/security-boundary.md`](docs/security-boundary.md).
+These are unrelated to the standalone demo above.
 
 <table>
 <tr><td><img src="screenshots/01_dashboard.png" width="420"></td><td>Real-time operational dashboard overview.</td></tr>
@@ -258,7 +288,7 @@ environment you are connecting to. Mode 1 uses its own, independent schema
 <tr><td><img src="screenshots/09_cycle_graph_buttons.png" width="420"></td><td>Interactive network graph for a circular transaction pattern.</td></tr>
 </table>
 
-## 13. CI/CD Strategy
+## 14. CI/CD Strategy
 
 - The source implementation is maintained in a private repository.
 - Publication to this repository is manual and requires explicit
@@ -273,7 +303,7 @@ environment you are connecting to. Mode 1 uses its own, independent schema
 No secret name or value used by that process is disclosed here. See
 [`docs/ci-cd.md`](docs/ci-cd.md) for more detail.
 
-## 14. Security Considerations
+## 15. Security Considerations
 
 - No real transaction data is distributed.
 - No trained model is distributed.
@@ -287,7 +317,7 @@ No secret name or value used by that process is disclosed here. See
 
 See [`SECURITY.md`](SECURITY.md) for reporting guidance.
 
-## 15. Public Version Limitations
+## 16. Public Version Limitations
 
 - No production models
 - No training pipeline
@@ -298,11 +328,11 @@ See [`SECURITY.md`](SECURITY.md) for reporting guidance.
 - Mode 2 requires an authorized demonstration environment; Mode 1 requires
   nothing beyond this repository
 
-## 16. License
+## 17. License
 
 All Rights Reserved. See [LICENSE](LICENSE) for details.
 
-## 17. Disclaimer
+## 18. Disclaimer
 
 This repository is provided for demonstration purposes only, using
 synthetic examples only. It is not a financial decision system, not a
