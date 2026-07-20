@@ -2,12 +2,25 @@ Copyright (c) 2026 Karim Bettaieb
 
 All Rights Reserved.
 
-This repository is a public showcase (documentation, research results, screenshots,
-and illustrative API-usage scripts) of a private software project. No license is
-granted to copy, modify, distribute, sublicense, or create derivative works from
-any part of this repository, in whole or in part, without prior written permission
-from the copyright holder.
+This repository is a public portfolio showcase: documentation, a
+self-contained illustrative demonstration engine, reference API-usage
+scripts, and filtered screenshots drawn from a larger private software
+project. It is made available for viewing and evaluation of the author's
+work only.
 
-The results and methodology described herein are associated with an IEEE Access
-submission under review. For research collaboration, academic evaluation, or
-licensing inquiries, please contact the author.
+No permission is granted to copy, modify, distribute, sublicense, host, or
+create derivative works from any part of this repository, in whole or in
+part, and no commercial use of any kind is permitted, without prior
+written permission from the copyright holder.
+
+Private trained models, datasets, operational business rules, decision
+thresholds, fusion or ensemble weights, and other proprietary
+implementation details are not included in this repository and are not
+covered by this license.
+
+This repository is provided "as is", without warranty of any kind, express
+or implied, and without any representation of regulatory compliance,
+production readiness, or fitness for any particular purpose.
+
+For permission requests or other inquiries, please contact the copyright
+holder.
