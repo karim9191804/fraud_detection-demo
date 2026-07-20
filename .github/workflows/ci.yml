@@ -1,0 +1,53 @@
+name: Public demo CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-demo-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install demo dependencies
+        run: python -m pip install -r requirements-demo.txt
+
+      - name: Compile public Python files
+        run: python -m compileall -q demo ci tests src
+
+      - name: Validate synthetic JSON
+        run: python -m json.tool demo/synthetic_transaction_example.json
+
+      - name: Run public-tree security validator
+        run: python ci/validate_public_tree.py .
+
+      - name: Run unittest tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Display success summary
+        run: echo "Public demo CI passed — syntax, JSON, security checks, and unit tests all OK."
