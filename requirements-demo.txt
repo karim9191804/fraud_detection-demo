@@ -1,0 +1,19 @@
+# Dependencies for this repository's two independent demo modes.
+# Kept minimal and specific to what is actually imported.
+
+# ── Mode 2: reference clients under demo/ (call an authorized private
+#    deployment) ──────────────────────────────────────────────────────────
+requests>=2.31.0
+
+# Optional: send_10_transactions.py attempts to load a local .env file via
+# python-dotenv if it is installed, but falls back gracefully if it is not.
+python-dotenv>=1.0.0
+
+# ── Mode 1: standalone demo API under src/fraud_demo/ (self-contained,
+#    no private dependency) ────────────────────────────────────────────────
+fastapi>=0.110.0
+pydantic>=2.5.0
+uvicorn>=0.27.0
+
+# Required by fastapi.testclient.TestClient (tests/test_demo_api.py).
+httpx>=0.26.0
