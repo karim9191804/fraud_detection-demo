@@ -1,5 +1,30 @@
 # Architecture
 
+For the simplified, recruiter/manager-oriented view, see the top of
+[`README.md`](../README.md). This document is the engineering deep
+dive: the full technical flow, the reasoning behind each component,
+and the distinction between the two graph mechanisms.
+
+## Why this architecture?
+
+Fraud detection isn't one problem — it's three, layered:
+
+- **Transaction-level risk** (is this transaction itself anomalous?) —
+  handled by tabular ML, which learns feature-level patterns.
+- **Relationship / structural risk** (who does this transaction connect
+  to?) — handled by a graph + active GNN, since this signal doesn't
+  exist in a flat feature vector.
+- **Known AML typologies** (structuring, fan-out, fan-in, cycles) —
+  handled by deterministic rules over a persistent relationship graph,
+  because these patterns are well-understood domain knowledge, not
+  something worth re-learning per transaction.
+
+`DecisionEngine` then converts these combined signals into an
+operational action (`ALLOW`/`REVIEW`/`BLOCK`), and `Explainability` +
+`Audit` make every decision traceable after the fact.
+
+## Full technical flow
+
 ```
 Transaction
     ↓
