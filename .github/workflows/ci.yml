@@ -1,0 +1,94 @@
+name: Public v1.0 CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-v1-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install CI dependencies
+        run: python -m pip install -r requirements-ci.txt
+
+      - name: Compile sanity (src)
+        run: python -m compileall -q src main_production_final.py
+
+      - name: Security sanity — no .env tracked
+        run: |
+          if git ls-files | grep -qx '\.env'; then
+            echo "::error::A real .env file is tracked in this repository."
+            exit 1
+          fi
+          echo "OK: no .env tracked"
+
+      - name: Security sanity — no obvious hardcoded secret pattern
+        run: |
+          if grep -rInE "FRAUD_API_KEY\s*=\s*[\"'][0-9a-f]{16,}|JWT_SECRET_KEY\s*=\s*[\"'][0-9a-f]{32,}|-----BEGIN (RSA|OPENSSH|PRIVATE) KEY" \
+              --include="*.py" --include="*.md" --include="*.yml" --include="*.yaml" .; then
+            echo "::error::A hardcoded secret-shaped pattern was found."
+            exit 1
+          fi
+          echo "OK: no hardcoded secret pattern found"
+
+      - name: Security sanity — no private dataset directories
+        run: |
+          if [ -d data ]; then
+            echo "::error::A data/ directory is present in the public repository."
+            exit 1
+          fi
+          echo "OK: no private dataset directory present"
+
+      - name: Synthetic model artifacts present and documented
+        run: |
+          for f in outputs/models/fusion_bundle_v8_gnn.pkl \
+                   outputs/models/lgbm_behavioral.txt \
+                   outputs/models/lgbm_behavioral_cols.json \
+                   outputs/models/xgboost_aml.json \
+                   outputs/models/xgboost_aml_cols.json \
+                   outputs/models/xgboost_ieee.json \
+                   outputs/models/xgboost_ieee_cols.json; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Expected synthetic model artifact missing: $f"
+              exit 1
+            fi
+          done
+          if ! grep -q "Public Demo Mode" README.md; then
+            echo "::error::README.md is missing the \"Public Demo Mode\" disclosure section."
+            exit 1
+          fi
+          echo "OK: synthetic model artifacts present and disclosed in README.md"
+
+      - name: Run public pytest suite
+        run: python -m pytest tests/ -v
+
+      - name: Run standalone script tests
+        run: |
+          python tests/test_core_pipeline.py
+          python tests/test_graph_growth.py
+
+      - name: Display success summary
+        run: echo "Public v1.0 CI passed — compile, security sanity, pytest suite, and standalone scripts all OK."
