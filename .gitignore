@@ -1,16 +1,15 @@
 __pycache__/
-*.py[cod]
-
+*.pyc
 .venv/
 venv/
 
 .env
 .env.*
-!.env.demo.example
+!.env.example
 
+outputs/
+logs/
+data/
+checkpoints/
 .pytest_cache/
-.coverage
-htmlcov/
-
-.DS_Store
-Thumbs.db
+.cache/

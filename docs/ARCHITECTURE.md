@@ -1,0 +1,108 @@
+# Architecture
+
+```
+Transaction
+    ↓
+API Validation (JWT auth, finite-amount enforcement)
+    ↓
+Kafka
+    ↓
+Dedup / Conflict Gate
+    ↓
+Feature Engineering
+    ↓
+┌─────────────┬─────────────┐
+│ Tabular ML  │ Sliding GNN │
+│ (LGBM+XGB)  │ (HybridGAT) │
+└──────┬──────┴──────┬──────┘
+       └──────┬───────┘
+              ↓
+           ML Fusion
+              ↓
+       AMLDetector (rule-based + model-based AML checks)
+              ↓
+   Streaming AML Graph (fan-out / fan-in / cycle detection)
+              ↓
+      Unified Risk Score
+              ↓
+      DecisionEngine (LEGIT/SUSPECT/FRAUD → ALLOW/REVIEW/BLOCK)
+              ↓
+   Explainability (SHAP + rule reasons) + Audit (persistent, queryable)
+```
+
+## Components
+
+- **API layer** (`src/api/transaction_api.py`) — FastAPI service. Validates
+  incoming transactions (JWT bearer auth, finite-number enforcement on
+  `amount`), publishes to Kafka, and exposes `GET /transactions/{tx_id}` to
+  retrieve the asynchronously-produced decision.
+- **Streaming pipeline** (`main_production_final.py` →
+  `src/production/kafka_streaming.py`) — Kafka consumer that runs each
+  transaction through the full scoring chain and persists the result.
+- **Tabular ML** — LightGBM + XGBoost over a shared feature contract.
+- **Active GNN** (`src/models/gnn_model.py`, HybridGAT) — scores each
+  transaction against a **bounded sliding window** of recent activity —
+  short-term structural context (who has this account interacted with
+  recently), distinct from the AML graph below.
+- **AMLDetector** (`src/production/aml_detector.py`) — combines a trained
+  model score with deterministic AML/BCT rule checks (structuring,
+  threshold bands).
+- **Streaming AML Graph** (`src/production/streaming_aml_graph.py`,
+  `src/production/sliding_graph_processor.py`) — a **long-retention**
+  transaction graph (not windowed) used specifically for fan-out/fan-in/
+  cycle detection, since these patterns can span long time ranges that a
+  short sliding window would miss.
+- **DecisionEngine** (`src/production/decision_engine.py`) — turns the
+  unified risk score into a decision (LEGIT/SUSPECT/FRAUD) and an action
+  (ALLOW/REVIEW/BLOCK).
+- **Explainability** (`src/production/{explainability,shap_explainer}.py`)
+  — SHAP-based feature attribution plus rule-based reasons, read-only
+  (never influences the score itself).
+- **Audit** (`src/production/audit_store.py`) — persistent, queryable
+  decision trail (SQLite by default).
+
+## Short-term graph vs. long-term AML graph
+
+Two structurally different graphs coexist by design:
+
+| | Active GNN window | Streaming AML Graph |
+|---|---|---|
+| Scope | Bounded sliding window of recent transactions | Unbounded, long-retention |
+| Purpose | Local structural context for the GNN score | Fan-out / fan-in / cycle detection across time |
+| Reset behavior | Windowed, naturally ages out | Persisted, survives restarts |
+
+This split exists because naive eviction of the long-range graph was found
+to destroy delayed-cycle detection (a laundering pattern that can unfold
+over many transactions), while the GNN's own scoring window is
+deliberately bounded for tractability.
+
+## Real software path vs. public model artifacts
+
+It's important to separate two independent things in this repository:
+
+```
+REAL SOFTWARE PATH                    PUBLIC MODEL ARTIFACTS
+(genuine, unmodified engineering      (synthetic/untrained placeholders
+ code — everything in the diagram      — see README.md "Model weights")
+ above)
+        │                                       │
+        ▼                                       ▼
+  API validation                     fusion_bundle_v8_gnn.pkl
+  Kafka pub/sub                      lgbm_behavioral.txt
+  Dedup/conflict gate                xgboost_aml.json
+  Feature engineering                xgboost_ieee.json
+  GNN/AML/graph orchestration        (+ their .json column-name files)
+  DecisionEngine routing
+  Explainability wiring              gnn_aml.pt — NOT shipped; the
+  Audit persistence                  GNN's own built-in fallback
+                                      (random init) handles its absence
+```
+
+**The software architecture and code above are real** — the same
+engine that runs in the private deployment, unmodified. **The weights
+these components load in this snapshot are not** — they're small,
+randomly-generated placeholders whose only job is to let each loader
+succeed so the pipeline runs end-to-end. This is why the public demo can
+faithfully exercise every architectural property (dedup, conflict
+handling, cycle detection, decision routing, audit, restart recovery)
+while producing scores that carry no predictive meaning.

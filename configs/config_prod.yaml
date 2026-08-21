@@ -1,0 +1,99 @@
+app:
+  name: fraud_detection_system
+  mode: prod
+
+runtime:
+  device: cpu
+  threshold_red: 0.45
+  threshold_orange: 0.25
+  threshold_default: 0.75
+
+ports:
+  expert: 7860
+  mlops: 7861
+  api: 8000
+
+kafka:
+  bootstrap_servers: kafka:9092
+  rate_per_second: 2.0
+  replication_factor: 1
+
+  topics:
+    transactions: fraud.transactions
+    alerts: fraud.alerts
+    metrics: fraud.metrics
+    rlhf_feedback: fraud.rlhf_feedback
+    model_updates: fraud.model_updates
+
+  producer:
+    acks: all
+    retries: 3
+    linger_ms: 10
+    compression: gzip
+
+  consumer:
+    group_id: fraud-detection-group
+    auto_offset_reset: latest
+    enable_auto_commit: false
+    session_timeout_ms: 30000
+
+models:
+  fusion_bundle: outputs/models/fusion_bundle_v8_gnn.pkl
+  fusion_bundle_aml: outputs/models/fusion_bundle_aml.pkl
+  gnn_checkpoint: outputs/models/gnn_aml.pt
+  gnn_aml: outputs/models/gnn_aml.pt
+  embedding_fusion: outputs/models/embedding_fusion.pkl
+  aml_model: outputs/models/xgboost_aml.json
+  xgb_model: outputs/models/xgboost_ieee.json
+
+scoring:
+  payment:
+    fusion_weight: 0.50
+    aml_weight: 0.50
+  deposit:
+    fusion_weight: 0.35
+    aml_weight: 0.65
+
+decision:
+  legit_max: 0.20
+  suspect_max: 0.40
+  aml_rules_block_threshold: 0.75
+
+monitoring:
+  enable: true
+  drift_threshold: 0.05
+  min_samples_drift: 50
+  log_dir: logs
+  production_log: logs/production_final.log
+  metrics_file: outputs/metrics/metrics_history.json
+
+paths:
+  data_production_dir: data/production
+  checkpoints_dir: checkpoints
+  memory_dir: memory
+  rlhf_training_data: outputs/metrics/rlhf_training_data.json
+  rlhf_validations: outputs/rlhf_validations.json
+  audit_log_dir: outputs/metrics
+
+bct_thresholds:
+  low: 8000
+  medium: 30000
+  high: 50000
+
+explainability:
+  shap_enabled: true
+  llm_enabled: true
+  llm_trigger_actions:
+    - REVIEW
+    - BLOCK
+
+ensemble:
+  warm_up_buffer_max: 500
+  warm_up_min_samples: 100
+  new_account_tx_thresh: 5
+  fanout_threshold: 3
+
+feedback:
+  min_cases_for_finetuning: 20
+  nightly_schedule: "22:00"
+  morning_validation_schedule: "08:00"
