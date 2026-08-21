@@ -181,15 +181,22 @@ class TestSQLiteAuditStore:
 
 class TestFraudMetrics:
     def setup_method(self):
-        # Utilise l'instance sans Prometheus pour isoler les tests
-        import importlib
-        import src.production.metrics_collector as mc_mod
-        # Force reset singleton
-        mc_mod._metrics_instance = None
+        # Instance isolée par test : un CollectorRegistry dédié, injecté
+        # dans FraudMetrics, plutôt que de passer par le singleton
+        # get_metrics() (registre global partagé du process). Réinitialiser
+        # uniquement mc_mod._metrics_instance ne suffisait pas — le
+        # registre global de prometheus_client, lui, retenait les
+        # métriques déjà enregistrées par le test précédent, provoquant
+        # un DuplicateTimeseries dès le 2e test de cette classe.
+        from src.production.metrics_collector import FraudMetrics
+        try:
+            from prometheus_client import CollectorRegistry
+            registry = CollectorRegistry()
+        except ImportError:
+            registry = None
+        self.metrics = FraudMetrics(registry=registry)
 
     def test_record_decision_no_crash(self):
-        from src.production.metrics_collector import get_metrics
-        metrics = get_metrics()
         result = {
             "fraud_prob": 0.85, "gnn_prob": 0.70, "xgb_prob": 0.90,
             "lgbm_prob": 0.30, "is_fraud": True, "decision_action": "BLOCK",
@@ -197,24 +204,18 @@ class TestFraudMetrics:
             "amount": 5000.0, "currency": "TND",
         }
         # Ne doit pas lever d'exception
-        metrics.record_decision(result, country="TN")
+        self.metrics.record_decision(result, country="TN")
 
     def test_time_scoring_context_manager(self):
-        from src.production.metrics_collector import get_metrics
-        metrics = get_metrics()
-        with metrics.time_scoring(tier="FULL"):
+        with self.metrics.time_scoring(tier="FULL"):
             _ = 1 + 1
 
     def test_time_gnn_context_manager(self):
-        from src.production.metrics_collector import get_metrics
-        metrics = get_metrics()
-        with metrics.time_gnn():
+        with self.metrics.time_gnn():
             _ = sum(range(100))
 
     def test_prometheus_output_returns_bytes(self):
-        from src.production.metrics_collector import get_metrics
-        metrics = get_metrics()
-        content, content_type = metrics.prometheus_output()
+        content, content_type = self.metrics.prometheus_output()
         assert isinstance(content, bytes)
         assert len(content) > 0
 

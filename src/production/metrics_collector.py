@@ -70,15 +70,23 @@ class _NoOpContext:
 # ── Metrics registry ──────────────────────────────────────────────────────────
 
 class FraudMetrics:
-    """Conteneur de toutes les métriques Prometheus du système."""
+    """Conteneur de toutes les métriques Prometheus du système.
 
-    def __init__(self):
+    `registry` : registre Prometheus cible. Par défaut (None), utilise
+    le registre global par défaut de prometheus_client — comportement
+    de production inchangé. Passer un `CollectorRegistry()` dédié
+    permet d'isoler des instances (tests, notamment) sans toucher à
+    l'état global partagé du process.
+    """
+
+    def __init__(self, registry: Optional["CollectorRegistry"] = None):
         if not _PROMETHEUS_AVAILABLE:
             self._enabled = False
             self._init_noop()
             return
 
         self._enabled = True
+        self._registry = registry if registry is not None else REGISTRY
         ns = "fraud_detection"
 
         # Compteurs opérationnels
@@ -86,16 +94,19 @@ class FraudMetrics:
             f"{ns}_transactions_total",
             "Nombre total de transactions scorées",
             ["routing_tier", "country"],
+            registry=self._registry,
         )
         self.fraud_detected = Counter(
             f"{ns}_fraud_detected_total",
             "Nombre de transactions détectées comme fraude",
             ["action", "aml_pattern"],
+            registry=self._registry,
         )
         self.decisions = Counter(
             f"{ns}_decisions_total",
             "Décisions par action",
             ["action"],
+            registry=self._registry,
         )
 
         # Latence de scoring
@@ -104,11 +115,13 @@ class FraudMetrics:
             "Latence de scoring bout-en-bout",
             ["routing_tier"],
             buckets=[.005, .01, .025, .05, .075, .1, .25, .5, 1.0, 2.5],
+            registry=self._registry,
         )
         self.gnn_latency = Histogram(
             f"{ns}_gnn_latency_seconds",
             "Latence GNN seul",
             buckets=[.001, .005, .01, .025, .05, .1],
+            registry=self._registry,
         )
 
         # Distribution des montants
@@ -117,24 +130,29 @@ class FraudMetrics:
             "Distribution des montants de transactions",
             ["currency"],
             buckets=[100, 500, 1_000, 5_000, 10_000, 30_000, 50_000, 100_000, 500_000],
+            registry=self._registry,
         )
 
         # Scores modèles (jauges glissantes — EMA)
         self.fraud_prob_avg = Gauge(
             f"{ns}_fraud_prob_avg",
             "Score de fraude moyen (fenêtre glissante 100 tx)",
+            registry=self._registry,
         )
         self.gnn_prob_avg = Gauge(
             f"{ns}_gnn_prob_avg",
             "Score GNN moyen",
+            registry=self._registry,
         )
         self.xgb_prob_avg = Gauge(
             f"{ns}_xgb_prob_avg",
             "Score XGB moyen",
+            registry=self._registry,
         )
         self.fraud_rate_1h = Gauge(
             f"{ns}_fraud_rate_1h",
             "Taux de fraude détectée sur la dernière heure",
+            registry=self._registry,
         )
 
         # Routing tier distribution
@@ -142,12 +160,14 @@ class FraudMetrics:
             f"{ns}_routing_tier_total",
             "Transactions par tier de routing",
             ["tier"],
+            registry=self._registry,
         )
 
         # Info version
         self.model_info = Info(
             f"{ns}_model",
             "Informations sur les modèles en production",
+            registry=self._registry,
         )
         self.model_info.info({
             "version":       MODEL_VERSION,
@@ -258,7 +278,7 @@ class FraudMetrics:
         """Retourne (content, content_type) pour l'endpoint /metrics."""
         if not self._enabled:
             return b"# prometheus_client not installed\n", "text/plain"
-        return generate_latest(), CONTENT_TYPE_LATEST
+        return generate_latest(self._registry), CONTENT_TYPE_LATEST
 
     @property
     def enabled(self) -> bool:

@@ -83,43 +83,15 @@ jobs:
           echo "OK: synthetic model artifacts present and disclosed in README.md"
 
       - name: Run public pytest suite
-        # Each test file is run in its own pytest process, not as one
-        # combined "pytest tests/" run. This codebase's metrics module
-        # registers into a process-global prometheus_client
-        # CollectorRegistry; combining test files that each instantiate
-        # it in one pytest session causes a DuplicateTimeseries
-        # collision that is a test-invocation artifact, not a code
-        # defect (confirmed: every other file/class passes cleanly in
-        # isolation).
-        #
-        # KNOWN GAP — TestFraudMetrics (4 tests) in test_new_modules.py
-        # is explicitly excluded here (-k "not TestFraudMetrics"). Its
-        # setup does `mc_mod._metrics_instance = None` to reset this
-        # codebase's own singleton pointer between tests, but that does
-        # not clear prometheus_client's own internal global
-        # CollectorRegistry — so the 2nd+ test in that class collides
-        # with DuplicateTimeseries whenever prometheus_client is
-        # genuinely installed (it is here; it is not on every dev
-        # machine, which is why this wasn't caught earlier). This is a
-        # real, pre-existing test/source interaction gap, not fixed by
-        # CI invocation changes, and intentionally left unfixed in this
-        # public-snapshot-hardening pass — see the PR description.
-        # 31 of test_new_modules.py's 35 tests still run and gate this
-        # check.
-        run: |
-          set -e
-          echo "::group::pytest tests/test_cycle_detection.py"
-          python -m pytest tests/test_cycle_detection.py -v
-          echo "::endgroup::"
-          echo "::group::pytest tests/test_new_modules.py (excluding known TestFraudMetrics gap)"
-          python -m pytest tests/test_new_modules.py -v -k "not TestFraudMetrics"
-          echo "::endgroup::"
-          echo "::group::pytest tests/test_phase5_optional_models.py"
-          python -m pytest tests/test_phase5_optional_models.py -v
-          echo "::endgroup::"
-          echo "::group::pytest tests/test_pipeline_ui_sync.py"
-          python -m pytest tests/test_pipeline_ui_sync.py -v
-          echo "::endgroup::"
+        # All 58 public tests, one normal invocation. (Previously
+        # TestFraudMetrics collided with a DuplicateTimeseries error
+        # from prometheus_client's process-global default registry
+        # when combined with other tests in one session — fixed at the
+        # source by making FraudMetrics accept an injectable registry,
+        # with tests now using an isolated CollectorRegistry() instead
+        # of the shared global one. No exclusion, no per-file
+        # workaround needed.)
+        run: python -m pytest tests/ -v
 
       - name: Run standalone script tests
         run: |
