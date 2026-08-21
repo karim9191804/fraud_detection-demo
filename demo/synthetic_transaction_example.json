@@ -1,8 +1,0 @@
-{
-  "transaction_id": "DEMO-TX-0001",
-  "source_account": "DEMO-SOURCE-001",
-  "destination_account": "DEMO-DEST-001",
-  "amount": 1250.00,
-  "currency": "TND",
-  "timestamp": "2026-01-01T10:30:00Z"
-}

@@ -1,0 +1,142 @@
+services:
+
+  # ── Infrastructure : ZooKeeper ────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.3
+    container_name: fraud_zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ── Infrastructure : Kafka ────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.3
+    container_name: fraud_kafka
+    hostname: kafka
+    restart: unless-stopped
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092"
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: "-Xmx512M -Xms256M"
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── Init : création des topics Kafka ─────────────────────
+  kafka-init:
+    image: confluentinc/cp-kafka:7.5.3
+    container_name: fraud_kafka_init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: >
+      bash -c "
+        sleep 5 &&
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic fraud.transactions  --partitions 3 --replication-factor 1 &&
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic fraud.alerts        --partitions 1 --replication-factor 1 &&
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic fraud.metrics       --partitions 1 --replication-factor 1 &&
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic fraud.rlhf_feedback --partitions 1 --replication-factor 1 &&
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic fraud.model_updates --partitions 1 --replication-factor 1 &&
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic fraud.dead_letter   --partitions 1 --replication-factor 1 &&
+        echo '--- Topics OK ---' &&
+        kafka-topics --bootstrap-server kafka:9092 --list
+      "
+    restart: "no"
+
+  # ── Application : API FastAPI ─────────────────────────────
+  fraud-api:
+    build: .
+    container_name: fraud_api
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_TRANSACTIONS: fraud.transactions
+      PYTHONPATH: /app
+      RUNNING_IN_DOCKER: "true"
+      AUTH_REQUIRED: "${AUTH_REQUIRED:-true}"
+      RUNTIME_MODE: "${RUNTIME_MODE:-production}"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY}"
+      FRAUD_API_KEY: "${FRAUD_API_KEY}"
+    command: uvicorn src.api.transaction_api:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./outputs:/app/outputs
+      - ./configs:/app/configs
+      - ./logs:/app/logs
+      - ./src:/app/src
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+  # ── Application : Pipeline principal ─────────────────────
+  fraud-pipeline:
+    build: .
+    container_name: fraud_pipeline
+    restart: unless-stopped
+    depends_on:
+      fraud-api:
+        condition: service_healthy
+    environment:
+      RUNNING_IN_DOCKER: "true"
+      RUNTIME_MODE: "${RUNTIME_MODE:-production}"
+      AUTH_REQUIRED: "${AUTH_REQUIRED:-true}"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY:-dev-only-secret-not-for-production}"
+      FRAUD_API_KEY: "${FRAUD_API_KEY:-dev-api-key-change-in-production}"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_TRANSACTIONS: fraud.transactions
+      PYTHONPATH: /app
+      RLHF_FINETUNE_ENABLED: "${RLHF_FINETUNE_ENABLED:-false}"
+    command: >
+      python main_production_final.py
+      --config configs/config_prod.yaml
+
+      --no-docker-compose
+    healthcheck:
+      disable: true
+    volumes:
+      - ./outputs:/app/outputs
+      - ./configs:/app/configs
+      - ./logs:/app/logs
+      - ./src:/app/src
+      - ./main_production_final.py:/app/main_production_final.py
+
+volumes:
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+
+networks:
+  default:
+    driver: bridge

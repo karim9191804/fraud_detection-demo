@@ -2,25 +2,17 @@ Copyright (c) 2026 Karim Bettaieb
 
 All Rights Reserved.
 
-This repository is a public portfolio showcase: documentation, a
-self-contained illustrative demonstration engine, reference API-usage
-scripts, and filtered screenshots drawn from a larger private software
-project. It is made available for viewing and evaluation of the author's
-work only.
-
-No permission is granted to copy, modify, distribute, sublicense, host, or
-create derivative works from any part of this repository, in whole or in
-part, and no commercial use of any kind is permitted, without prior
+This repository is a public snapshot of a private fraud/AML detection
+engineering project: reference source code, documentation, tests, and
+Docker packaging for a non-production demonstration build. No license is
+granted to copy, modify, distribute, sublicense, or create derivative works
+from any part of this repository, in whole or in part, without prior
 written permission from the copyright holder.
 
-Private trained models, datasets, operational business rules, decision
-thresholds, fusion or ensemble weights, and other proprietary
-implementation details are not included in this repository and are not
-covered by this license.
+Trained model weights are NOT included in this repository (see README.md —
+"Model weights" section). This snapshot runs in demo mode using
+randomly-initialized / default parameters and does not reflect the
+performance of the validated private production models.
 
-This repository is provided "as is", without warranty of any kind, express
-or implied, and without any representation of regulatory compliance,
-production readiness, or fitness for any particular purpose.
-
-For permission requests or other inquiries, please contact the copyright
-holder.
+For research collaboration, academic evaluation, or licensing inquiries,
+please contact the author.
