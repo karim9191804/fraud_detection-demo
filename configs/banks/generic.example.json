@@ -1,0 +1,31 @@
+{
+  "schema_id": "synthetic-bank-v1",
+  "adapter_version": "1",
+  "bank_namespace": "synthetic-bank",
+  "timestamp_format": "iso8601",
+  "source_timezone": "Europe/Zurich",
+  "allowed_currencies": ["CHF", "EUR", "USD"],
+  "currency_map": {"SFR": "CHF"},
+  "transaction_type_map": {
+    "TRANSFER": "TRANSFER", "CARD": "CARD_PAYMENT", "CASH_OUT": "WITHDRAWAL",
+    "CASH_IN": "DEPOSIT", "RETURN": "REFUND", "UNDO": "REVERSAL"
+  },
+  "direction_map": {"OUT": "DEBIT", "IN": "CREDIT"},
+  "channel_map": {"APP": "MOBILE", "WEB": "WEB", "UNDECLARED": "UNKNOWN"},
+  "status_map": {"BOOKED": "POSTED", "PENDING": "PENDING"},
+  "mappings": [
+    {"source": "transaction_identifier", "target": "transaction_id", "source_type": "string", "transform": "text"},
+    {"source": "payment_amount", "target": "amount", "source_type": "decimal_string", "transform": "decimal"},
+    {"source": "ccy", "target": "currency", "source_type": "string", "transform": "currency"},
+    {"source": "flow", "target": "direction", "source_type": "string", "transform": "direction"},
+    {"source": "kind", "target": "transaction_type", "source_type": "string", "transform": "transaction_type"},
+    {"source": "booking_time", "target": "event_time", "source_type": "datetime_string", "transform": "timestamp"},
+    {"source": "debtor_account", "target": "source_account_token", "source_type": "string", "transform": "text"},
+    {"source": "creditor_account", "target": "destination_account_token", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"},
+    {"source": "beneficiary", "target": "beneficiary_token", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"},
+    {"source": "device", "target": "device_token", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"},
+    {"source": "channel", "target": "payment_channel", "source_type": "string", "transform": "payment_channel", "required": false, "missing_policy": "omit"},
+    {"source": "state", "target": "transaction_status", "source_type": "string", "transform": "transaction_status", "required": false, "missing_policy": "omit"},
+    {"source": "original_ref", "target": "original_transaction_id", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"}
+  ]
+}

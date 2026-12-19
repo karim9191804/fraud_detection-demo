@@ -10,6 +10,7 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
   "fastapi==0.115.6",
   "pydantic==2.10.4",
+  "tzdata==2026.6",
   "uvicorn==0.34.0",
 ]
 
@@ -21,7 +22,7 @@ where = ["src"]
 include = ["fraudguard*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/v2_foundation"]
+testpaths = ["tests/v2_foundation", "tests/v2_contract"]
 pythonpath = ["src"]
 
 [tool.ruff]

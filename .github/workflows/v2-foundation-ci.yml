@@ -27,9 +27,9 @@ jobs:
       - name: Verify installed dependencies
         run: python -m pip check
       - name: Lint V2
-        run: python -m ruff check src/fraudguard tests/v2_foundation
+        run: python -m ruff check src/fraudguard tests/v2_foundation tests/v2_contract
       - name: Test V2
-        run: python -m pytest tests/v2_foundation -q
+        run: python -m pytest tests/v2_foundation tests/v2_contract -q
       - name: Compile V2
         run: python -m compileall -q src/fraudguard
       - name: Check prohibited tracked paths (not a full secret scan)
