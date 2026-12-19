@@ -1,0 +1,9 @@
+# Training and serving parity contract
+
+`offline_replay()` loads a synthetic snapshot, while `online_simulation()` uses a supplied in-memory snapshot. Both call the same `FeatureEngine.compute()` and the same registry FeatureSet. They do not fit encoders, scalers, medians, frequencies, or model weights. Offline loading may include later events because the engine gates event time, effective availability, and coverage knowledge at the explicit cutoff before every historical computation.
+
+For identical target, snapshot, coverage assertions, cutoff, feature-set version, and configured timezone, the ordered `FeatureResult` and its JSON serialization must be equal. The parity regression compares the full structure and serialization; the future-insertion regression shows that adding a future transaction does not change a past result. Feature order is lexical by registry ID; a change of definition or order requires a new feature and/or FeatureSet version and a future model manifest. The current FeatureSet is a reference candidate, not an active serving vector.
+
+The output includes tenant and transaction IDs, FeatureSet ID/version, UTC cutoff, and one entry per feature with ID/version, typed value or null, status, missing-input names, and relevant coverage metadata. `Decimal` serializes as a string and timestamps as ISO date-times. It excludes fraud labels, AML outcomes, predicted scores, and decisions. A future model integration must validate exact IDs, order, versions, types, timezone policy, and missing semantics before inference.
+
+The V1 parity audit found distinct 114D, 393D, 377D, AML, and GNN paths and positional/default-filled features. None is reused or claimed compatible. This increment demonstrates reference-path equality only; it does not establish parity with any Kaggle dataset or Swiss bank feed.
