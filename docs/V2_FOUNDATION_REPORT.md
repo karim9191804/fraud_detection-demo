@@ -21,6 +21,7 @@ Python 3.11.9 in the existing `.venv`: 8 tests passed, 1 upstream deprecation wa
 
 - Phase 1A and Phase 1B: all 27 deliverables reviewed read-only. The five CSVs were parsed in full: 1,407 feature catalog rows, 633 effective registry rows, 126 feature disposition rows, 21 component matrix rows, and 24 proposed Swiss bank data rows.
 - Exact transitive versions are recorded in `requirements-foundation.lock`; hashes and Linux installation are pending CI verification.
+- Initial PR CI: V2 foundation checks passed on branch push and PR. Legacy V1 validation failed during collection after unbounded dependencies resolved to torch 2.16.0+cpu and torch-geometric 2.8.1; PyG imported `torch.jit.script`, which was unavailable. `requirements-ci.txt` now pins a compatible historical pair; rerun pending.
 - Review final diff and tracked paths, commit, push, open a PR, and observe GitHub Actions. GitHub CLI currently reports an invalid token.
 - No staging deployment target exists, so CD is DEFERRED.
 

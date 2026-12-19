@@ -15,8 +15,11 @@ scikit-learn>=1.6.0
 scipy>=1.10.0
 
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch>=2.0.0
-torch-geometric>=2.3.0
+# Keep the public V1 graph tests on a mutually compatible pair. Newer
+# unconstrained resolution selected torch 2.16.0+cpu / PyG 2.8.1 and
+# failed collection because torch.jit.script was unavailable.
+torch==2.5.1
+torch-geometric==2.6.1
 
 xgboost>=1.7.0
 lightgbm>=3.3.5
