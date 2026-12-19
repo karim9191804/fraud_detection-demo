@@ -1,0 +1,8 @@
+{
+  "status": "PROPOSED_NOT_CONFIGURED",
+  "adapter": "SwissBankAdapter",
+  "schema_id": "swiss-bank-unconfigured",
+  "confirmed_fields": [],
+  "mappings": [],
+  "note": "No target institution data dictionary, field availability, or transaction semantics have been confirmed. Do not activate this template."
+}
