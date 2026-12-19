@@ -1,0 +1,40 @@
+name: V2 foundation CI
+
+on:
+  push:
+    branches: ['feature/**', v2/swiss-banking]
+  pull_request:
+    branches: [v2/swiss-banking]
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned foundation dependencies
+        run: |
+          python -m pip install -r requirements-foundation.lock
+          python -m pip install -e . --no-deps
+      - name: Verify installed dependencies
+        run: python -m pip check
+      - name: Lint V2
+        run: python -m ruff check src/fraudguard tests/v2_foundation
+      - name: Test V2
+        run: python -m pytest tests/v2_foundation -q
+      - name: Compile V2
+        run: python -m compileall -q src/fraudguard
+      - name: Check prohibited tracked paths (not a full secret scan)
+        run: |
+          if git ls-files | grep -E '(^|/)(\.env|mcp\.json|kaggle\.json)$'; then
+            echo 'Prohibited local configuration is tracked'
+            exit 1
+          fi
