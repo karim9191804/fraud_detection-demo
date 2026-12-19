@@ -1,0 +1,25 @@
+audit_field,proposed_priority,generic_functionality,swiss_bank_status,note
+transaction_id,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: transaction_id
+event_time,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: event_time
+ingest_time,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: ingested_at
+amount,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: amount
+currency,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: currency
+account_from_token,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: source_account_token
+account_to_token,proposé,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: destination_account_token
+customer_token,proposé,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: customer_token
+transaction_type,requis,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: transaction_type
+channel,proposé,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: payment_channel
+merchant_category,proposé,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: merchant_category
+counterparty_country,proposé,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: counterparty_country
+device_token,proposé,IMPLEMENTED_RAW_CONTRACT,PROPOSED_UNCONFIRMED,Generic canonical field: device_token
+ip_country,proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+account_opened_at,proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+kyc_risk_band,proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+tx_count_1h,dérivé proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+tx_count_24h,dérivé proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+amount_mean_30d,dérivé proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+distinct_beneficiaries_30d,dérivé proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+graph_fan_out_24h,dérivé proposé,DEFERRED,PROPOSED_UNCONFIRMED,No feature or bank-specific mapping implemented
+confirmed_fraud_label,label requis évaluation,DEFERRED_OUTCOME_CONTRACT,PROPOSED_UNCONFIRMED,Labels and investigation outcomes excluded from raw inputs
+confirmed_aml_case,label proposé,DEFERRED_OUTCOME_CONTRACT,PROPOSED_UNCONFIRMED,Labels and investigation outcomes excluded from raw inputs
+label_observed_at,label requis,DEFERRED_OUTCOME_CONTRACT,PROPOSED_UNCONFIRMED,Labels and investigation outcomes excluded from raw inputs

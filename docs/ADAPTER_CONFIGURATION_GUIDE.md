@@ -1,0 +1,9 @@
+# Generic adapter configuration
+
+Status: IMPLEMENTED for the synthetic example `configs/banks/generic.example.json`. Load JSON using `GenericAdapterConfig.model_validate(json.load(...))`, create `GenericAdapter(config, clock=trusted_clock)`, then call `adapt(payload, schema_id=config.schema_id)`. The clock must return an aware `datetime` from trusted runtime code. Do not map an external ingestion timestamp to `ingested_at`.
+
+Each mapping declares `source`, `target`, `source_type`, `transform`, `required`, and `missing_policy`. Source types are `string`, `decimal_string`, and `datetime_string`. Transforms are a fixed allowlist: `text`, `decimal`, `timestamp`, `currency`, `direction`, `transaction_type`, `payment_channel`, and `transaction_status`. Optional mappings use `required: false` with `missing_policy: omit`; a missing optional source becomes `None` plus a warning. `timestamp_format` is `iso8601` or `%Y-%m-%d %H:%M:%S`. Naive event timestamps require a configured IANA `source_timezone`; ambiguous and nonexistent daylight-saving local times are rejected. Currency, direction, type, channel, and status maps are explicit. Unknown map values fail.
+
+Example synthetic payload: `{"transaction_identifier":"tx-1","payment_amount":"-12.3400","ccy":"chf","flow":"OUT","kind":"TRANSFER","booking_time":"2026-03-01T11:00:00+01:00","debtor_account":"account-1","creditor_account":"account-2"}`. With the example mapping and trusted ingestion time `2026-03-01T12:00:00Z`, the result has tenant `synthetic-bank`, transaction `tx-1`, amount `-12.3400` as `Decimal`, currency `CHF`, and event time `2026-03-01T10:00:00Z`. These names and values are examples, not Swiss bank fields.
+
+`configs/banks/swiss_bank.example.json` is a deliberately inactive template. It must not be passed to `GenericAdapterConfig` until an institution-specific mapping is approved and versioned.
