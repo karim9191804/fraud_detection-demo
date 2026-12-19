@@ -1,0 +1,22 @@
+# Resolved on Python 3.11.9, Windows, 2026-12-19.
+# Exact-version transitive foundation lock; package build requirements are in pyproject.toml.
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+click==8.5.1
+colorama==0.4.6
+fastapi==0.115.6
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.22
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pydantic==2.10.4
+pydantic_core==2.27.2
+pytest==8.3.4
+ruff==0.8.6
+starlette==0.41.3
+typing_extensions==4.16.0
+uvicorn==0.34.0

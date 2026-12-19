@@ -13,3 +13,9 @@ data/
 checkpoints/
 .pytest_cache/
 .cache/
+
+# Local MCP configuration
+.vscode/mcp.json
+
+# Local package build metadata
+*.egg-info/
