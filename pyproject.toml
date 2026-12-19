@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "fraudguard-v2"
 version = "0.1.0"
 description = "FraudGuard AI V2 foundation"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11,<3.12"
 dependencies = [
   "fastapi==0.115.6",
   "pydantic==2.10.4",
