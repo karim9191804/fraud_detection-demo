@@ -3,13 +3,19 @@
 from csv import DictReader
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from decimal import Context, Decimal, localcontext
+from decimal import ROUND_DOWN, Context, Decimal, localcontext
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from fraudguard.contracts.feature import CoverageStatus, FeatureStatus, FeatureValue
+from fraudguard.contracts.feature import (
+    CoverageStatus,
+    FeatureExecutionConfig,
+    FeatureResult,
+    FeatureStatus,
+    FeatureValue,
+)
 from fraudguard.contracts.transaction import CanonicalTransaction
 from fraudguard.feature_store import CoverageInterval, MemoryHistoricalStore
 from fraudguard.features import (
@@ -173,6 +179,14 @@ def test_utc_and_explicit_zurich_temporal_semantics():
     assert value(zurich, "day_of_week") == 0
     assert value(utc, "is_weekend") is True
     assert value(zurich, "is_weekend") is False
+    assert utc.feature_timezone == "UTC"
+    assert zurich.feature_timezone == "Europe/Zurich"
+    assert utc.feature_set_id == zurich.feature_set_id
+    assert utc.feature_set_version == zurich.feature_set_version
+    assert utc.execution_config_id != zurich.execution_config_id
+    assert utc.manifest_compatibility_key != zurich.manifest_compatibility_key
+    assert utc.execution_config.identity == utc.execution_config_id
+    assert zurich.model_dump(mode="json")["feature_timezone"] == "Europe/Zurich"
     assert value(zurich, "hour_sin") == Decimal("0E-12")
     assert value(zurich, "hour_cos") == Decimal("1.000000000000")
     with pytest.raises(ValueError, match="timezone"):
@@ -186,6 +200,28 @@ def test_zurich_daylight_saving_conversion_is_explicit_and_stable():
     engine = FeatureEngine(MemoryHistoricalStore(), timezone_name="Europe/Zurich")
     assert value(engine.compute(before, cutoff), "hour_of_day") == 1
     assert value(engine.compute(after, cutoff), "hour_of_day") == 3
+    before_result = engine.compute(before, cutoff)
+    after_result = engine.compute(after, cutoff)
+    assert before_result.feature_timezone == after_result.feature_timezone == "Europe/Zurich"
+    assert before_result.execution_config_id == after_result.execution_config_id
+
+
+def test_explicit_execution_config_is_traceable_and_validated():
+    config = FeatureExecutionConfig(timezone_name="Europe/Zurich")
+    result = FeatureEngine(MemoryHistoricalStore(), execution_config=config).compute(tx(), NOW)
+    assert result.execution_config == config
+    assert result.execution_config_id == config.identity
+    assert len(config.identity) == 64
+    assert result.execution_config.decimal_precision == 96
+    assert result.execution_config.rounding_mode == "ROUND_HALF_EVEN"
+    tampered = result.model_dump()
+    tampered["execution_config_id"] = "0" * 64
+    with pytest.raises(ValidationError, match="identity mismatch"):
+        FeatureResult.model_validate(tampered)
+    with pytest.raises(ValidationError):
+        FeatureExecutionConfig(decimal_precision=5)
+    with pytest.raises(ValueError, match="Conflicting"):
+        FeatureEngine(MemoryHistoricalStore(), timezone_name="UTC", execution_config=config)
 
 
 def test_window_start_is_inclusive_and_equal_time_is_excluded():
@@ -384,6 +420,39 @@ def test_offline_and_online_paths_are_identical_for_same_snapshot_and_cutoff():
     assert [item.feature_id for item in offline.features] == list(
         REFERENCE_REGISTRY.feature_set().feature_ids
     )
+
+
+def test_offline_online_parity_records_zurich_config_across_dst():
+    cutoff = datetime(2026, 3, 30, tzinfo=UTC)
+    target = tx(event_time=datetime(2026, 3, 29, 1, 30, tzinfo=UTC), ingested_at=cutoff)
+    config = FeatureExecutionConfig(timezone_name="Europe/Zurich")
+    offline = offline_replay(target, cutoff, (), (), execution_config=config)
+    online = online_simulation(target, cutoff, MemoryHistoricalStore(), execution_config=config)
+    assert offline == online
+    assert offline.model_dump(mode="json") == online.model_dump(mode="json")
+    assert offline.feature_timezone == "Europe/Zurich"
+    assert value(offline, "hour_of_day") == 3
+
+
+def test_decimal_results_and_serialization_ignore_ambient_context():
+    previous = tx(
+        "previous", event_time=NOW - timedelta(seconds=1234, microseconds=567890),
+        amount="-12.3400",
+    )
+    target = tx(amount="-" + "9" * 36)
+    store = covered_store(previous)
+    baseline = FeatureEngine(store).compute(target, NOW)
+    baseline_json = baseline.model_dump(mode="json")
+    with localcontext(Context(prec=5, rounding=ROUND_DOWN)):
+        constrained = FeatureEngine(store).compute(target, NOW)
+        constrained_json = constrained.model_dump(mode="json")
+        offline = offline_replay(
+            target, NOW, (previous,),
+            (CoverageInterval("tenant-a", "account-a", NOW - timedelta(days=31), NOW, NOW),),
+        )
+    assert value(baseline, "time_since_last_30d_seconds") == Decimal("1234.56789")
+    assert baseline == constrained == offline
+    assert baseline_json == constrained_json == offline.model_dump(mode="json")
 
 
 def test_serialization_has_decimal_strings_and_no_label_or_score():

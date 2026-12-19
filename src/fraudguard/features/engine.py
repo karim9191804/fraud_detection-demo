@@ -2,13 +2,15 @@
 
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
 from pydantic_core import PydanticCustomError
 
 from fraudguard.contracts.feature import (
     CoverageMetadata,
     CoverageStatus,
+    FeatureExecutionConfig,
     FeatureResult,
     FeatureStatus,
     FeatureValue,
@@ -54,10 +56,11 @@ def _cyclic_hour(hour: int) -> tuple[Decimal, Decimal]:
 
 
 def _seconds(delta: timedelta) -> Decimal:
-    return (
-        Decimal(delta.days * 86400 + delta.seconds)
-        + Decimal(delta.microseconds) / Decimal(1_000_000)
-    )
+    with localcontext(_STAT_CONTEXT):
+        return (
+            Decimal(delta.days * 86400 + delta.seconds)
+            + Decimal(delta.microseconds) / Decimal(1_000_000)
+        )
 
 
 def _coverage(
@@ -89,13 +92,24 @@ class FeatureEngine:
         self,
         store: HistoricalStore,
         *,
-        timezone_name: str = "UTC",
+        timezone_name: str | None = None,
         feature_set: FeatureSet | None = None,
+        execution_config: FeatureExecutionConfig | None = None,
     ) -> None:
+        if execution_config is not None and not isinstance(
+            execution_config, FeatureExecutionConfig
+        ):
+            raise ValueError("Invalid feature execution configuration")
+        if execution_config is not None and timezone_name is not None:
+            if execution_config.timezone_name != timezone_name:
+                raise ValueError("Conflicting feature timezones")
         try:
-            self._zone = ZoneInfo(timezone_name)
-        except (ZoneInfoNotFoundError, ValueError):
+            self._execution_config = execution_config or FeatureExecutionConfig(
+                timezone_name=timezone_name if timezone_name is not None else "UTC"
+            )
+        except ValidationError:
             raise ValueError("Unknown feature timezone") from None
+        self._zone = ZoneInfo(self._execution_config.timezone_name)
         self._store = store
         self._feature_set = feature_set or REFERENCE_REGISTRY.feature_set()
         if self._feature_set != REFERENCE_REGISTRY.feature_set():
@@ -272,6 +286,9 @@ class FeatureEngine:
             transaction_id=target.transaction_id,
             feature_set_id=self._feature_set.identifier,
             feature_set_version=self._feature_set.version,
+            feature_timezone=self._execution_config.timezone_name,
+            execution_config=self._execution_config,
+            execution_config_id=self._execution_config.identity,
             decision_cutoff=cutoff,
             features=tuple(values[item.identifier] for item in self._feature_set.definitions),
         )
