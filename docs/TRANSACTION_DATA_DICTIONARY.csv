@@ -2,16 +2,16 @@ name,data_type,business_meaning,required_status,validation_rules,source_mapping,
 schema_version,string,Canonical contract version,required,exactly 1,trusted adapter constant,available,none,none,low,GENERIC / SWISS UNCONFIRMED
 bank_namespace,string,Tenant identity scope,required,nonblank and no outer spaces,trusted adapter configuration,available,tenant isolation,node and edge isolation,high,GENERIC / SWISS UNCONFIRMED
 transaction_id,string,Stable event identity within tenant,required,nonblank and no outer spaces,configured source field,available,audit linkage,edge identity,high,GENERIC / SWISS UNCONFIRMED
-amount,Decimal,Signed impact on source account,required,finite nonzero and direction consistent,configured decimal source field,available,fund flow,edge weight,medium,GENERIC / SWISS UNCONFIRMED
+amount,Decimal,Signed impact on source account,required,finite nonzero plain decimal with 64 characters 36 digits and 12 fractional digits maximum,configured decimal source field,available,fund flow,edge weight,medium,GENERIC / SWISS UNCONFIRMED
 currency,string,Amount denomination,required,three uppercase letters and adapter allowlist,configured source field,available,multi-currency context,edge attribute,low,GENERIC / SWISS UNCONFIRMED
 direction,enum,Debit or credit impact on source account,required,DEBIT or CREDIT and sign consistent,configured source code map,available,fund flow,edge direction,low,GENERIC / SWISS UNCONFIRMED
-transaction_type,enum,Supported business event kind,required,allowed enum and conditional semantics,configured source code map,available,scenario context,edge type,low,GENERIC / SWISS UNCONFIRMED
-event_time,datetime UTC,Effective event timestamp,required,timezone aware and valid,configured source timestamp,available,temporal ordering,edge time,medium,GENERIC / SWISS UNCONFIRMED
+transaction_type,enum,Supported business event kind,required,TRANSFER means outgoing only; incoming unsupported in v1,configured source code map,available,scenario context,edge type,low,GENERIC / SWISS UNCONFIRMED
+event_time,datetime UTC,Effective event timestamp,required,complete aware timestamp not after ingestion,configured source timestamp,available,temporal ordering,edge time,medium,GENERIC / SWISS UNCONFIRMED
 ingested_at,datetime UTC,Trusted platform receipt timestamp,required,timezone aware,trusted runtime clock,available,late arrival tracking,replay ordering,low,GENERIC / SWISS UNCONFIRMED
 source_account_token,string,Balance impacted account token,required,nonblank and no outer spaces,configured source field,available,fund flow origin,node identity,high,GENERIC / SWISS UNCONFIRMED
 source_event_id,string,Original source system event identity,optional,nonblank when present,configured source field,if supplied,investigation linkage,edge provenance,medium,GENERIC / SWISS UNCONFIRMED
 correlation_id,string,Cross-system correlation reference,optional,nonblank when present,configured source field,if supplied,case trace,edge provenance,medium,GENERIC / SWISS UNCONFIRMED
-data_available_at,datetime UTC,Trusted data availability timestamp,optional,timezone aware and not before ingestion,trusted runtime only,if supplied,point-in-time gate,point-in-time gate,low,GENERIC / SWISS UNCONFIRMED
+data_available_at,datetime UTC,Trusted data availability timestamp,optional,timezone aware and not before ingestion; absent means ingested_at,trusted runtime only,if supplied,point-in-time gate,point-in-time gate,low,GENERIC / SWISS UNCONFIRMED
 source_timezone,string,Original zone or UTC offset,optional,valid IANA zone or UTC offset,derived by adapter,if supplied,temporal explanation,edge time provenance,low,GENERIC / SWISS UNCONFIRMED
 destination_account_token,string,Transfer destination account token,conditional,required for TRANSFER and nonblank,configured source field,if supplied,fund flow destination,node identity,high,GENERIC / SWISS UNCONFIRMED
 customer_token,string,Authorized pseudonymized customer token,optional,nonblank when present,configured source field,if supplied,customer context,customer node if authorized,high,GENERIC / SWISS UNCONFIRMED

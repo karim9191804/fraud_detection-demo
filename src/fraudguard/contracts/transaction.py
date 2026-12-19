@@ -1,7 +1,7 @@
 """Bank-neutral raw transaction contract, version 1. No labels or model outputs."""
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -14,6 +14,65 @@ _DECIMAL = re.compile(r"[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")
 _CURRENCY = re.compile(r"[A-Z]{3}\Z")
 _COUNTRY = re.compile(r"[A-Z]{2}\Z")
 _OFFSET = re.compile(r"[+-](?:0[0-9]|1[0-3]):[0-5][0-9]\Z|[+-]14:00\Z")
+_ISO_EVENT_TIME = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})?\Z"
+)
+MAX_AMOUNT_CHARACTERS = 64
+MAX_AMOUNT_DIGITS = 36
+MAX_AMOUNT_FRACTIONAL_DIGITS = 12
+
+
+def parse_exact_amount(
+    value: object,
+    *,
+    max_characters: int = MAX_AMOUNT_CHARACTERS,
+    max_digits: int = MAX_AMOUNT_DIGITS,
+    max_fractional_digits: int = MAX_AMOUNT_FRACTIONAL_DIGITS,
+) -> Decimal:
+    """Parse plain decimal text or an internal Decimal without rounding."""
+    if type(value) is str:
+        if len(value) > max_characters or not _DECIMAL.fullmatch(value):
+            raise PydanticCustomError("INVALID_AMOUNT", "Unsupported decimal representation")
+        decimal_value = Decimal(value)
+    elif type(value) is Decimal:
+        decimal_value = value
+    else:
+        raise PydanticCustomError("INVALID_AMOUNT", "Expected exact decimal amount")
+    if not decimal_value.is_finite() or decimal_value == 0:
+        raise PydanticCustomError("INVALID_AMOUNT", "Amount must be finite and non-zero")
+    parts = decimal_value.as_tuple()
+    integer_digits = max(1, len(parts.digits) + parts.exponent)
+    fractional_digits = max(0, -parts.exponent)
+    if integer_digits + fractional_digits > max_digits or fractional_digits > max_fractional_digits:
+        raise PydanticCustomError("INVALID_AMOUNT", "Amount exceeds configured precision")
+    return decimal_value
+
+
+def parse_complete_iso_timestamp(value: str) -> datetime:
+    """Require full seconds and an ISO date-time; offset may be supplied by an adapter zone."""
+    if not _ISO_EVENT_TIME.fullmatch(value):
+        raise PydanticCustomError("INVALID_TIMESTAMP", "Complete ISO timestamp required")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is not None and abs(parsed.utcoffset()) > timedelta(hours=14):
+            raise ValueError
+    except (ValueError, OverflowError):
+        raise PydanticCustomError("INVALID_TIMESTAMP", "Invalid timestamp or UTC offset") from None
+    return parsed
+
+
+def normalize_utc(value: datetime) -> datetime:
+    try:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError
+        if abs(value.utcoffset()) > timedelta(hours=14):
+            raise ValueError
+        return value.astimezone(UTC)
+    except (ValueError, OverflowError, OSError):
+        raise PydanticCustomError(
+            "INVALID_TIMESTAMP", "Cannot normalize timestamp to UTC"
+        ) from None
 
 
 class TransactionType(StrEnum):
@@ -116,15 +175,7 @@ class CanonicalTransaction(BaseModel):
     @field_validator("amount", mode="before")
     @classmethod
     def check_amount(cls, value: object) -> Decimal:
-        if type(value) is Decimal:
-            amount = value
-        elif type(value) is str and _DECIMAL.fullmatch(value):
-            amount = Decimal(value)
-        else:
-            raise PydanticCustomError("INVALID_AMOUNT", "Expected exact decimal amount")
-        if not amount.is_finite() or amount == 0:
-            raise PydanticCustomError("INVALID_AMOUNT", "Amount must be finite and non-zero")
-        return amount
+        return parse_exact_amount(value)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -148,13 +199,10 @@ class CanonicalTransaction(BaseModel):
         if value is None:
             return None
         if type(value) is str:
-            try:
-                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            except ValueError:
-                raise PydanticCustomError("INVALID_TIMESTAMP", "Invalid ISO timestamp") from None
-        if type(value) is not datetime or value.tzinfo is None or value.utcoffset() is None:
+            value = parse_complete_iso_timestamp(value)
+        if type(value) is not datetime:
             raise PydanticCustomError("INVALID_TIMESTAMP", "Timezone-aware timestamp required")
-        return value.astimezone(UTC)
+        return normalize_utc(value)
 
     @field_validator("source_timezone", mode="before")
     @classmethod
@@ -172,6 +220,8 @@ class CanonicalTransaction(BaseModel):
 
     @model_validator(mode="after")
     def check_semantics(self) -> "CanonicalTransaction":
+        if self.event_time > self.ingested_at:
+            raise PydanticCustomError("FUTURE_EVENT_TIME", "Future events are unsupported in v1")
         if self.transaction_type is TransactionType.TRANSFER and not self.destination_account_token:
             raise PydanticCustomError(
                 "MISSING_DESTINATION", "Transfer requires destination account"
@@ -204,6 +254,11 @@ class CanonicalTransaction(BaseModel):
                 "INVALID_AVAILABILITY_TIME", "Availability precedes ingestion"
             )
         return self
+
+    @property
+    def effective_available_at(self) -> datetime:
+        """Earliest trusted platform time at which this record can be used."""
+        return self.data_available_at or self.ingested_at
 
     @property
     def scoped_transaction_id(self) -> tuple[str, str]:

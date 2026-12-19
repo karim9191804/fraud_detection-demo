@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic_core import PydanticCustomError
 
 from fraudguard.contracts.transaction import (
+    MAX_AMOUNT_CHARACTERS,
+    MAX_AMOUNT_DIGITS,
+    MAX_AMOUNT_FRACTIONAL_DIGITS,
     CanonicalTransaction,
     Direction,
     PaymentChannel,
@@ -104,6 +107,15 @@ class GenericAdapterConfig(BaseModel):
     timestamp_format: Literal["iso8601", "%Y-%m-%d %H:%M:%S"] = "iso8601"
     source_timezone: str | None = None
     allowed_currencies: tuple[str, ...]
+    amount_max_characters: int = Field(
+        default=MAX_AMOUNT_CHARACTERS, ge=1, le=MAX_AMOUNT_CHARACTERS, strict=True
+    )
+    amount_max_digits: int = Field(
+        default=MAX_AMOUNT_DIGITS, ge=1, le=MAX_AMOUNT_DIGITS, strict=True
+    )
+    amount_max_fractional_digits: int = Field(
+        default=MAX_AMOUNT_FRACTIONAL_DIGITS, ge=0, le=MAX_AMOUNT_FRACTIONAL_DIGITS, strict=True
+    )
     currency_map: dict[str, str] = Field(default_factory=dict)
     transaction_type_map: dict[str, TransactionType]
     direction_map: dict[str, Direction]
