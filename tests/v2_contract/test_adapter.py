@@ -253,6 +253,46 @@ def test_direct_and_adapter_timestamp_boundary_errors(timestamp):
     assert "INVALID_TIMESTAMP" in {issue.code for issue in result.issues}
 
 
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-03-01T10:00:00+00:60",
+        "2026-03-01T10:00:00+01:99",
+        "2026-03-01T10:00:00-00:60",
+        "2026-03-01T10:00:00+14:01",
+        "2026-03-01T10:00:00-14:01",
+    ],
+)
+def test_malformed_iso_offsets_fail_direct_and_adapter_validation(timestamp):
+    from fraudguard.contracts.transaction import CanonicalTransaction
+    from tests.v2_contract.test_transaction import sample
+
+    with pytest.raises(ValidationError) as error:
+        CanonicalTransaction.model_validate(sample(event_time=timestamp))
+    assert "INVALID_TIMESTAMP" in {item["type"] for item in error.value.errors()}
+    result = adapter().adapt(payload(booking_time=timestamp), schema_id="synthetic-bank-v1")
+    assert not result.valid
+    assert "INVALID_TIMESTAMP" in {issue.code for issue in result.issues}
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-03-01T10:00:00Z",
+        "2026-03-01T10:00:00+14:00",
+        "2026-02-27T10:00:00-14:00",
+    ],
+)
+def test_valid_iso_offset_boundaries_remain_supported(timestamp):
+    from fraudguard.contracts.transaction import CanonicalTransaction
+    from tests.v2_contract.test_transaction import sample
+
+    direct = CanonicalTransaction.model_validate(sample(event_time=timestamp))
+    adapted = adapter().adapt(payload(booking_time=timestamp), schema_id="synthetic-bank-v1")
+    assert adapted.valid
+    assert adapted.transaction.event_time == direct.event_time
+
+
 def test_future_event_is_rejected_until_scheduled_event_contract_exists():
     result = adapter().adapt(
         payload(booking_time="2026-03-01T13:00:00Z"), schema_id="synthetic-bank-v1"

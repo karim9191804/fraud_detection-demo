@@ -16,7 +16,7 @@ _COUNTRY = re.compile(r"[A-Z]{2}\Z")
 _OFFSET = re.compile(r"[+-](?:0[0-9]|1[0-3]):[0-5][0-9]\Z|[+-]14:00\Z")
 _ISO_EVENT_TIME = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})?\Z"
+    r"(?:\.[0-9]{1,6})?(?:Z|(?P<offset>[+-][0-9]{2}:[0-9]{2}))?\Z"
 )
 MAX_AMOUNT_CHARACTERS = 64
 MAX_AMOUNT_DIGITS = 36
@@ -51,8 +51,9 @@ def parse_exact_amount(
 
 def parse_complete_iso_timestamp(value: str) -> datetime:
     """Require full seconds and an ISO date-time; offset may be supplied by an adapter zone."""
-    if not _ISO_EVENT_TIME.fullmatch(value):
-        raise PydanticCustomError("INVALID_TIMESTAMP", "Complete ISO timestamp required")
+    match = _ISO_EVENT_TIME.fullmatch(value)
+    if match is None or (match.group("offset") and not _OFFSET.fullmatch(match.group("offset"))):
+        raise PydanticCustomError("INVALID_TIMESTAMP", "Invalid complete ISO timestamp or offset")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if parsed.tzinfo is not None and abs(parsed.utcoffset()) > timedelta(hours=14):
