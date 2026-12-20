@@ -6,4 +6,8 @@
 
 The versioned store refuses legacy unversioned coverage declarations when a certified coverage-history source is configured, so an older assertion cannot override a contradiction in the selected source feed.
 
+Contradictions require overlap in both the half-open time interval and the asserted event-type set. Thus a certified incomplete or partial `TRANSFER` subset conflicts with a complete all-types assertion for the same tenant, entity and feed. The v1 adapter suppresses that full-feed interval. A query for an unrelated event type remains complete when its own complete assertion covers it. Tenant, entity and feed boundaries isolate assertions. Availability cutoffs keep future corrections out of earlier as-of answers.
+
+Reference revision precedence is latest `available_at` per source, entity, interval and exact event-type set, with revision ID as a deterministic tie-breaker. Independent sources remain separate and may conflict. `supersedes_revision_id` is recorded but is not an ordering graph; this in-memory resolver does not reject a stale source observation delivered later. Before real bank integration, source-specific ordering must define a monotonic revision sequence, validate explicit supersession chains, reject stale and cyclic corrections, and define trusted ordering across source snapshots. Lexicographic revision IDs alone are not a bank-approved chronology.
+
 These are **source assertions**, not independent proof that a real bank feed is complete. Feed inventory, extraction integrity, watermark semantics, late-arrival guarantees, corrections and privacy controls must be reviewed with the institution. This in-memory reference cannot issue a production certification.

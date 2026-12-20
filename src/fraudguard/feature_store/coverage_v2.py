@@ -143,7 +143,7 @@ class CoverageHistoryStore:
         return tuple(sorted((item for item in self._active_as_of(cutoff)
             if item.bank_namespace == bank_namespace and item.entity_scope is scope
             and item.entity_token == token and item.source_feed == feed
-            and event_types.issubset(item.event_types)
+            and not event_types.isdisjoint(item.event_types)
             and item.start < end and item.end > start
             ), key=lambda item: (
             item.start, item.end, item.available_at, item.revision_id
@@ -166,7 +166,9 @@ class CoverageHistoryStore:
             return CoverageResolution(state="MISSING", assertion_revisions=())
         certified = tuple(item for item in relevant
                           if item.certification is Certification.CERTIFIED)
-        complete = tuple(item for item in certified if item.claim is CoverageClaim.COMPLETE)
+        complete = tuple(item for item in certified
+                         if item.claim is CoverageClaim.COMPLETE
+                         and set(event_types).issubset(item.event_types))
         contradictory = tuple(item for item in certified
                               if item.claim in (CoverageClaim.INCOMPLETE, CoverageClaim.PARTIAL))
         if any(left.start < right.end and right.start < left.end
@@ -192,9 +194,9 @@ class CoverageHistoryStore:
         items = tuple(item for item in self._active_as_of(cutoff)
             if item.bank_namespace == bank_namespace and item.entity_scope is EntityScope.ACCOUNT
             and item.entity_token == account_token and item.source_feed == feed
-            and set(item.event_types) == set(TransactionType)
             and item.certification is Certification.CERTIFIED)
-        complete = tuple(item for item in items if item.claim is CoverageClaim.COMPLETE)
+        complete = tuple(item for item in items if item.claim is CoverageClaim.COMPLETE
+                         and set(item.event_types) == set(TransactionType))
         negative = tuple(item for item in items if item.claim in (
             CoverageClaim.INCOMPLETE, CoverageClaim.PARTIAL
         ))
@@ -203,6 +205,7 @@ class CoverageHistoryStore:
         ) for item in sorted(complete, key=lambda value: (
             value.start, value.end, value.revision_id
         )) if not any(item.start < other.end and other.start < item.end
+                     and not set(item.event_types).isdisjoint(other.event_types)
                      for other in negative))
 
     @property

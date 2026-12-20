@@ -160,7 +160,7 @@ class EconomicTransferGroup(BaseModel):
                 or left.transaction_type is not TransactionType.TRANSFER
                 or right.transaction_type is not TransactionType.TRANSFER
                 or left.direction is right.direction or left.currency != right.currency
-                or left.amount != -right.amount
+                or left.amount != right.amount.copy_negate()
                 or left.transfer_scope is not TransferScope.INTERNAL
                 or right.transfer_scope is not TransferScope.INTERNAL
                 or left.impacted_account_token != right.counterparty_account_token

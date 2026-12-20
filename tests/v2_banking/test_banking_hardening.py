@@ -2,7 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 
 import pytest
@@ -34,6 +34,7 @@ from fraudguard.core.temporal_provenance import load_zone_with_provenance
 from fraudguard.evaluation.asof import build_v1_sample_as_of
 from fraudguard.evaluation.config import TemporalEvaluationConfig
 from fraudguard.evaluation.graph_projection import project_transfer_edges_as_of
+from fraudguard.evaluation.graph_protocol import GraphNodeObservation, GraphSnapshot
 from fraudguard.evaluation.manifests import EvaluationManifest
 from fraudguard.evaluation.metrics import evaluate_available_labels
 from fraudguard.evaluation.temporal_split import TemporalSplitter
@@ -337,7 +338,7 @@ def test_graph_projection_deduplicates_linked_legs_and_exposes_missing_context()
     history.ingest_observation(observation(future, "r1", LifecycleStatus.POSTED, 3))
     past = project_transfer_edges_as_of(history, "bank-a", START)
     assert len(past.edges) == 1
-    assert past.edges[0].transaction_id == "flow"
+    assert past.edges[0].transaction_id == "transfer:flow"
     assert (past.edges[0].source_token, past.edges[0].destination_token) == ("a", "b")
     assert past.missing_counterparty_postings == ("missing",)
     assert past.unlinked_posting_count == 1
@@ -601,3 +602,118 @@ def test_temporal_manifest_records_v2_timezone_provenance():
         legacy_payload.pop(name)
     restored = EvaluationManifest.model_validate(legacy_payload)
     assert restored.identity == manifest.identity
+
+
+def test_subset_coverage_contradiction_blocks_resolution_and_v1_export():
+    history = CoverageHistoryStore()
+    full = coverage("full", CoverageClaim.COMPLETE, Certification.CERTIFIED, 4)
+    history.ingest(full)
+    query = ("bank-a", EntityScope.ACCOUNT, "a", "payments",
+             tuple(TransactionType), START, START + 4 * DAY)
+    assert history.resolve_as_of(*query, START + 4 * DAY).state == "CERTIFIED_COMPLETE"
+    earlier = history.complete_intervals_as_of("bank-a", "a", "payments", START + 4 * DAY)
+    assert len(earlier) == 1
+    subset = CoverageAssertion.model_validate({
+        **full.model_dump(), "revision_id": "transfer-gap", "source_id": "other-source",
+        "event_types": (TransactionType.TRANSFER,),
+        "claim": CoverageClaim.INCOMPLETE, "watermark": None,
+        "observed_at": START + 5 * DAY, "ingested_at": START + 5 * DAY,
+        "available_at": START + 5 * DAY,
+    })
+    history.ingest(subset)
+    assert history.resolve_as_of(*query, START + 4 * DAY).state == "CERTIFIED_COMPLETE"
+    assert history.complete_intervals_as_of("bank-a", "a", "payments", START + 4 * DAY) == earlier
+    assert history.resolve_as_of(*query, START + 5 * DAY).state == "CONFLICTING"
+    assert history.complete_intervals_as_of("bank-a", "a", "payments", START + 5 * DAY) == ()
+    assert VersionedHistoricalStore(history, "payments").coverage_known_at(
+        "bank-a", "a", START + 5 * DAY
+    ) == ()
+    assert history.resolve_as_of(
+        "bank-a", EntityScope.ACCOUNT, "a", "payments",
+        (TransactionType.CARD_PAYMENT,), START, START + 4 * DAY, START + 5 * DAY
+    ).state == "CERTIFIED_COMPLETE"
+    for change in (
+        {"event_types": (TransactionType.REFUND,), "source_feed": "other-feed"},
+        {"event_types": (TransactionType.REFUND,), "entity_token": "other-account"},
+        {"event_types": (TransactionType.REFUND,), "bank_namespace": "bank-b"},
+    ):
+        isolated = CoverageHistoryStore()
+        isolated.ingest(full)
+        isolated.ingest(CoverageAssertion.model_validate({
+            **subset.model_dump(), "revision_id": "isolated", **change,
+        }))
+        assert isolated.resolve_as_of(*query, START + 5 * DAY).state == "CERTIFIED_COMPLETE"
+        assert len(isolated.complete_intervals_as_of(
+            "bank-a", "a", "payments", START + 5 * DAY
+        )) == 1
+
+
+def test_graph_edges_wait_for_status_and_all_transfer_legs():
+    history = VersionedHistoricalStore()
+    external = posting("external", Direction.DEBIT, "-2")
+    debit = posting("debit", Direction.DEBIT, "-15", transfer_id="flow",
+                    scope=TransferScope.INTERNAL)
+    credit = posting("credit", Direction.CREDIT, "15", account="b", counterparty="a",
+                     transfer_id="flow", scope=TransferScope.INTERNAL)
+    history.ingest_observation(observation(external, "pending", LifecycleStatus.PENDING, 0))
+    history.ingest_observation(observation(external, "posted", LifecycleStatus.POSTED, 3,
+                                            effective_day=2))
+    history.ingest_observation(observation(debit, "pending", LifecycleStatus.PENDING, 0))
+    history.ingest_observation(observation(debit, "posted", LifecycleStatus.POSTED, 3,
+                                            effective_day=2))
+    history.ingest_observation(observation(credit, "posted", LifecycleStatus.POSTED, 5))
+    assert project_transfer_edges_as_of(history, "bank-a", START + 2 * DAY).edges == ()
+    one_leg = project_transfer_edges_as_of(history, "bank-a", START + 3 * DAY)
+    assert len(one_leg.edges) == 1
+    assert one_leg.edges[0].transaction_id == "posting:external"
+    assert one_leg.incomplete_internal_postings == ("debit",)
+    assert one_leg.edges[0].available_at == START + 3 * DAY
+    nodes = (GraphNodeObservation("bank-a", "a", START),
+             GraphNodeObservation("bank-a", "b", START))
+    with pytest.raises(ValueError, match="Future edge"):
+        GraphSnapshot("bank-a", START + 2 * DAY, nodes, one_leg.edges)
+    joined = project_transfer_edges_as_of(history, "bank-a", START + 5 * DAY)
+    assert len(joined.edges) == 2
+    assert {item.transaction_id: item.available_at for item in joined.edges} == {
+        "posting:external": START + 3 * DAY,
+        "transfer:flow": START + 5 * DAY,
+    }
+    GraphSnapshot("bank-a", START + 5 * DAY, nodes, joined.edges)
+    assert project_transfer_edges_as_of(history, "bank-b", START + 5 * DAY).edges == ()
+
+
+def test_graph_edge_identity_separates_transfer_and_posting_ids():
+    history = VersionedHistoricalStore()
+    linked = posting("debit", Direction.DEBIT, "-3", transfer_id="same")
+    unrelated = posting("same", Direction.DEBIT, "-4")
+    for item in (linked, unrelated):
+        history.ingest_observation(observation(item, "posted", LifecycleStatus.POSTED, 0))
+    edges = project_transfer_edges_as_of(history, "bank-a", START).edges
+    assert {item.transaction_id for item in edges} == {"transfer:same", "posting:same"}
+
+
+def test_graph_edge_waits_for_base_availability_and_status_effective_time():
+    history = VersionedHistoricalStore()
+    base = posting("delayed-base", Direction.DEBIT, "-3")
+    base = BankingPostingV2.model_validate({
+        **base.model_dump(), "data_available_at": START + 4 * DAY,
+    })
+    history.ingest_observation(observation(base, "posted", LifecycleStatus.POSTED, 4,
+                                            effective_day=5))
+    assert project_transfer_edges_as_of(history, "bank-a", START + 4 * DAY).edges == ()
+    edges = project_transfer_edges_as_of(history, "bank-a", START + 5 * DAY).edges
+    assert len(edges) == 1
+    assert edges[0].available_at == START + 5 * DAY
+
+
+def test_exact_transfer_reconciliation_ignores_ambient_decimal_precision():
+    amount = "12345678901234567890.1234567"
+    debit = posting("debit", Direction.DEBIT, f"-{amount}", transfer_id="flow",
+                    scope=TransferScope.INTERNAL)
+    credit = posting("credit", Direction.CREDIT, amount, account="b",
+                     counterparty="a", transfer_id="flow", scope=TransferScope.INTERNAL)
+    expected = group_economic_transfers((debit, credit))
+    with localcontext() as context:
+        context.prec = 4
+        assert group_economic_transfers((debit, credit)) == expected
+        assert debit.amount == credit.amount.copy_negate()

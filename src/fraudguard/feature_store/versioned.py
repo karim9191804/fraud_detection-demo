@@ -116,6 +116,13 @@ class VersionedHistoricalStore:
         self, bank_namespace: str, cutoff: datetime
     ) -> tuple[tuple[BankingPostingV2, LifecycleStatus], ...]:
         """Separate v2 view; v1 FeatureSet does not silently consume bidirectional postings."""
+        return tuple((item.transaction, item.status)
+                     for item in self.posting_observations_as_of(bank_namespace, cutoff))
+
+    def posting_observations_as_of(
+        self, bank_namespace: str, cutoff: datetime
+    ) -> tuple[TransactionObservation, ...]:
+        """Selected v2 observations retain status and availability provenance."""
         when = normalize_utc(cutoff)
         results = []
         for tenant, transaction_id in self._by_transaction:
@@ -123,9 +130,9 @@ class VersionedHistoricalStore:
                 continue
             observation = self.resolve_as_of(tenant, transaction_id, when)
             if observation is not None and isinstance(observation.transaction, BankingPostingV2):
-                results.append((observation.transaction, observation.status))
+                results.append(observation)
         return tuple(sorted(results, key=lambda item: (
-            item[0].event_time, item[0].transaction_id
+            item.event_time, item.transaction_id
         )))
 
     def declare_coverage(self, interval: CoverageInterval) -> None:
