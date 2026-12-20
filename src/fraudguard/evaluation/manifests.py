@@ -52,6 +52,10 @@ class EvaluationManifest(BaseModel):
     evaluation_config_id: str
     target_definition: str
     label_policy: str
+    transaction_observation_protocol_version: str = "1"
+    label_observation_protocol_version: str = "1"
+    coverage_observation_protocol_version: str = "1"
+    observation_fingerprints: tuple[tuple[str, str], ...] = ()
     random_seed: int
     holdout_start_utc: datetime
     holdout_end_utc: datetime
@@ -65,5 +69,14 @@ class EvaluationManifest(BaseModel):
 
     @property
     def identity(self) -> str:
-        encoded = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        payload = self.model_dump(mode="json")
+        if self.protocol_version == "1":
+            for field in (
+                "transaction_observation_protocol_version",
+                "label_observation_protocol_version",
+                "coverage_observation_protocol_version",
+                "observation_fingerprints",
+            ):
+                payload.pop(field)
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

@@ -1,1 +1,1 @@
-"""Versioned interface contracts. Banking transaction schema follows in Increment 2."""
+"""Versioned banking, feature, lifecycle, and evaluation contracts."""

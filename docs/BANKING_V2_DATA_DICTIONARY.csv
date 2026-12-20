@@ -1,0 +1,33 @@
+object,field,requirement,meaning,source_gate
+BankingPostingV2,schema_version,required,Exact contract version 2,Platform constant
+BankingPostingV2,bank_namespace,required,Tenant isolation scope,Trusted adapter configuration
+BankingPostingV2,transaction_id,required,Logical account posting identity within tenant,Bank source approval
+BankingPostingV2,transaction_type,required,Generic event kind without bank mapping,Reviewed bank code map
+BankingPostingV2,direction,required,DEBIT or CREDIT impact on impacted account,Reviewed sign convention
+BankingPostingV2,amount,required,Exact signed Decimal in original currency,Source precision and sign approval
+BankingPostingV2,currency,required,Three uppercase currency letters,Approved currency allowlist
+BankingPostingV2,impacted_account_token,required,Account whose balance changes,Pseudonymized account identity
+BankingPostingV2,counterparty_account_token,optional,Other account when legitimately known,Approved identity scope
+BankingPostingV2,economic_transfer_id,optional,Trusted linkage of account observations,Explicit bank linkage only
+BankingPostingV2,transfer_scope,required,INTERNAL EXTERNAL or UNKNOWN,Reviewed bank classification
+BankingPostingV2,original_transaction_id,conditional,Original reference for refund or reversal,Verified source reference
+BankingPostingV2,event_time,required,UTC-normalized economic event time,Source timezone review
+BankingPostingV2,ingested_at,required,Trusted platform receipt time,Trusted runtime
+BankingPostingV2,data_available_at,optional,Later effective availability time,Trusted processing gate
+TransactionObservation,revision_id,required,Immutable status observation identity,Source revision uniqueness
+TransactionObservation,status,required,Generic UNKNOWN PENDING POSTED REJECTED REVERSED,Reviewed bank status map
+TransactionObservation,status_effective_at,optional,Source status effective time,Source semantics
+TransactionObservation,status_observed_at,required,Source observation time,Source provenance
+TransactionObservation,available_at,required,Trusted status availability gate,Trusted ingestion
+TransactionObservation,source_snapshot,required,Status source extraction revision,Audit lineage
+LabelObservation,target_definition,required,Independent fraud or AML outcome definition,Approved target specification
+LabelObservation,state,required,Unknown pending confirmed corrected retracted or reopened,Verified outcome source
+LabelObservation,available_at,required,Trusted outcome availability gate,Trusted ingestion
+LabelObservation,source_snapshot,required,Label source extraction revision,Audit lineage
+CoverageAssertion,entity_scope,required,ACCOUNT or CUSTOMER scope,Approved coverage scope
+CoverageAssertion,event_types,required,Explicit covered event population,Feed inventory
+CoverageAssertion,source_feed,required,Feed associated with assertion,Source certification
+CoverageAssertion,certification,required,CERTIFIED UNCERTIFIED or RETRACTED,Independent evidence
+CoverageAssertion,claim,required,COMPLETE PARTIAL INCOMPLETE or UNKNOWN,Watermark and late-arrival policy
+CoverageAssertion,watermark,conditional,End-of-window completeness bound,Source attestation
+CoverageAssertion,available_at,required,Time assertion became usable,Trusted processing gate

@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
+from fraudguard.core.temporal_provenance import load_zone_with_provenance
+
 
 class FeatureStatus(StrEnum):
     AVAILABLE = "AVAILABLE"
@@ -66,6 +68,37 @@ class FeatureExecutionConfig(BaseModel):
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
+class FeatureExecutionConfigV2(FeatureExecutionConfig):
+    """Opt-in v2 policy binding feature time to the actual loaded IANA zone bytes."""
+
+    version: Literal["2"] = "2"
+    tzdb_source: str
+    tzdb_sha256: str | None
+    tzdata_package_version: str | None = None
+    tzdb_verified: bool
+
+    @model_validator(mode="after")
+    def check_provenance(self) -> "FeatureExecutionConfigV2":
+        if self.tzdb_verified:
+            if (not self.tzdb_source or self.tzdb_source == "UNVERIFIED"
+                or self.tzdb_sha256 is None or len(self.tzdb_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in self.tzdb_sha256)):
+                raise ValueError("Verified timezone requires a source and SHA-256 fingerprint")
+        elif self.tzdb_source != "UNVERIFIED" or self.tzdb_sha256 is not None:
+            raise ValueError("Unverified timezone must be marked explicitly")
+        return self
+
+    @classmethod
+    def from_runtime(cls, timezone_name: str = "UTC") -> "FeatureExecutionConfigV2":
+        _, provenance = load_zone_with_provenance(timezone_name)
+        return cls(
+            timezone_name=timezone_name, tzdb_source=provenance.source,
+            tzdb_sha256=provenance.sha256,
+            tzdata_package_version=provenance.tzdata_package_version,
+            tzdb_verified=provenance.verified,
+        )
+
+
 class FeatureValue(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -93,7 +126,7 @@ class FeatureResult(BaseModel):
     feature_set_id: str
     feature_set_version: str
     feature_timezone: str
-    execution_config: FeatureExecutionConfig
+    execution_config: FeatureExecutionConfig | FeatureExecutionConfigV2
     execution_config_id: str
     decision_cutoff: datetime
     features: tuple[FeatureValue, ...]

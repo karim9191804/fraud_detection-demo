@@ -11,6 +11,7 @@ from fraudguard.contracts.feature import (
     CoverageMetadata,
     CoverageStatus,
     FeatureExecutionConfig,
+    FeatureExecutionConfigV2,
     FeatureResult,
     FeatureStatus,
     FeatureValue,
@@ -21,6 +22,7 @@ from fraudguard.contracts.transaction import (
     TransactionType,
     normalize_utc,
 )
+from fraudguard.core.temporal_provenance import load_zone_with_provenance
 from fraudguard.feature_store.base import CoverageInterval, HistoricalStore
 from fraudguard.features.registry import REFERENCE_REGISTRY, FeatureSet
 
@@ -94,7 +96,7 @@ class FeatureEngine:
         *,
         timezone_name: str | None = None,
         feature_set: FeatureSet | None = None,
-        execution_config: FeatureExecutionConfig | None = None,
+        execution_config: FeatureExecutionConfig | FeatureExecutionConfigV2 | None = None,
     ) -> None:
         if execution_config is not None and not isinstance(
             execution_config, FeatureExecutionConfig
@@ -109,7 +111,18 @@ class FeatureEngine:
             )
         except ValidationError:
             raise ValueError("Unknown feature timezone") from None
-        self._zone = ZoneInfo(self._execution_config.timezone_name)
+        if isinstance(self._execution_config, FeatureExecutionConfigV2):
+            self._zone, actual = load_zone_with_provenance(self._execution_config.timezone_name)
+            if (
+                actual.source != self._execution_config.tzdb_source
+                or actual.sha256 != self._execution_config.tzdb_sha256
+                or actual.verified != self._execution_config.tzdb_verified
+                or actual.tzdata_package_version
+                != self._execution_config.tzdata_package_version
+            ):
+                raise ValueError("Runtime timezone database differs from execution configuration")
+        else:
+            self._zone = ZoneInfo(self._execution_config.timezone_name)
         self._store = store
         self._feature_set = feature_set or REFERENCE_REGISTRY.feature_set()
         if self._feature_set != REFERENCE_REGISTRY.feature_set():

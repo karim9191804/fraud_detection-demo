@@ -1,0 +1,25 @@
+feature_id,v1_status,v2_posting_review,reason
+amount_abs,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting amount is exact but a new source contract needs versioned compatibility
+amount_deviation_30d,UNCHANGED,NEW_DEFINITION_REQUIRED,Historical posting versus economic-event aggregation must be specified
+amount_mean_30d,UNCHANGED,NEW_DEFINITION_REQUIRED,Separate debit credit and currency cohorts require approval
+amount_signed,UNCHANGED,NEW_DEFINITION_REQUIRED,Sign is impacted-account balance effect in v2
+amount_stddev_30d,UNCHANGED,NEW_DEFINITION_REQUIRED,Historical population and reversal eligibility need approval
+beneficiary_observed_30d,UNCHANGED,BLOCKED_PENDING_MAPPING,Incoming counterparty is not necessarily a beneficiary
+currency,UNCHANGED,NEW_DEFINITION_REQUIRED,Original currency carries forward but model source contract changes
+day_of_week,UNCHANGED,NEW_DEFINITION_REQUIRED,UTC event time is available but v2 source version must be recorded
+device_present,UNCHANGED,BLOCKED_PENDING_MAPPING,V2 posting has no approved device observation
+direction,UNCHANGED,NEW_DEFINITION_REQUIRED,V2 includes incoming transfer credits absent in v1 transfer population
+distinct_beneficiaries_30d,UNCHANGED,BLOCKED_PENDING_MAPPING,Beneficiary versus counterparty semantics differ by direction
+hour_cos,UNCHANGED,NEW_DEFINITION_REQUIRED,Timezone provenance must be pinned for v2 model input
+hour_of_day,UNCHANGED,NEW_DEFINITION_REQUIRED,Timezone provenance must be pinned for v2 model input
+hour_sin,UNCHANGED,NEW_DEFINITION_REQUIRED,Timezone provenance must be pinned for v2 model input
+is_weekend,UNCHANGED,NEW_DEFINITION_REQUIRED,Timezone provenance must be pinned for v2 model input
+log_amount,UNCHANGED,NEW_DEFINITION_REQUIRED,Decimal absolute amount available but new source version required
+outgoing_transfer_count_30d,UNCHANGED,NEW_DEFINITION_REQUIRED,Debit postings and economic transfers are distinct counting units
+payment_channel,UNCHANGED,BLOCKED_PENDING_MAPPING,V2 posting has no approved channel observation
+previous_transfers_to_beneficiary_30d,UNCHANGED,BLOCKED_PENDING_MAPPING,Counterparty is not always beneficiary and linkage may be missing
+time_since_last_30d_seconds,UNCHANGED,NEW_DEFINITION_REQUIRED,Recency population and revision status must be defined
+transaction_type,UNCHANGED,NEW_DEFINITION_REQUIRED,Transfer now includes both directions
+tx_count_1h,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting versus economic-event count must be defined
+tx_count_24h,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting versus economic-event count must be defined
+tx_count_30d,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting versus economic-event count must be defined
