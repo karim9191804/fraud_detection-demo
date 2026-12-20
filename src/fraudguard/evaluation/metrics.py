@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from fraudguard.contracts.evaluation import EvaluationSample
+from fraudguard.contracts.label_history import LabelHistoryStore
 from fraudguard.contracts.transaction import normalize_utc
 
 
@@ -159,9 +160,14 @@ def evaluate_available_labels(
     threshold: float,
     alert_budget: int,
     fpr_limit: float,
+    label_history: LabelHistoryStore | None = None,
+    target_definition: str | None = None,
+    dataset_provenance: str | None = None,
 ) -> BinaryMetrics:
     if len(samples) != len(scores):
         raise ValueError("Score count does not match evaluation samples")
+    if label_history is not None and not target_definition:
+        raise ValueError("Target definition required for as-of label history")
     cutoff = normalize_utc(as_of)
     unavailable_transaction = tuple(index for index, sample in enumerate(samples)
                                     if sample.transaction.effective_available_at > cutoff)
@@ -171,11 +177,26 @@ def evaluate_available_labels(
     decision_eligible = tuple(index for index, sample in enumerate(samples)
                               if sample.transaction.effective_available_at <= cutoff
                               and sample.features.decision_cutoff <= cutoff)
+    def known_label(index: int):
+        sample = samples[index]
+        if label_history is None:
+            return sample.label
+        tx = sample.transaction
+        label = label_history.evaluation_label_as_of(
+            tx.bank_namespace, tx.transaction_id, target_definition, cutoff
+        )
+        if label is not None and dataset_provenance is not None:
+            if label.dataset_provenance != dataset_provenance:
+                raise ValueError("As-of label provenance mismatch")
+        if label is not None and label.state_observed_at < tx.event_time:
+            raise ValueError("As-of label precedes transaction event")
+        return label
+
+    resolved = {index: known_label(index) for index in decision_eligible}
     eligible = tuple(index for index in decision_eligible
-                     if samples[index].label is not None
-                     and samples[index].label.usable_at(cutoff))
+                     if resolved[index] is not None and resolved[index].usable_at(cutoff))
     return binary_metrics(
-        tuple(samples[index].label.value for index in eligible),
+        tuple(resolved[index].value for index in eligible),
         tuple(scores[index] for index in eligible),
         threshold=threshold, alert_budget=alert_budget, fpr_limit=fpr_limit,
         excluded_unconfirmed=len(decision_eligible) - len(eligible),

@@ -1,0 +1,9 @@
+# Historical coverage and source certification (protocol 2)
+
+`CoverageAssertion` scopes a claim to tenant, account or customer, explicit event types, feed, source and snapshot, revision and half-open time interval. It records observation, ingestion and availability, certification state, completeness claim and optional watermark. A certified complete interval requires observation and watermark at or beyond its end; the watermark cannot be later than the observation time. A same-source correction of the same scope/interval replaces its earlier claim only when the correction becomes available; independent contradictory certified claims yield `CONFLICTING`.
+
+`CoverageHistoryStore.resolve_as_of` distinguishes `MISSING`, `UNCERTIFIED`, `PARTIAL`, `CONFLICTING`, `CERTIFIED_COMPLETE` and `CERTIFIED_EMPTY`. Empty requires both complete certified coverage and a caller-supplied, independently verified zero observed count; this reference interface does not prove the count. Absence of rows alone is unknown. The v1 feature adapter exports only certified, uncontradicted account intervals covering every v1 event type for the selected feed. Partial coverage retains missing/insufficient feature semantics; later assertions cannot certify an earlier decision. A conflict suppresses the affected complete interval conservatively.
+
+The versioned store refuses legacy unversioned coverage declarations when a certified coverage-history source is configured, so an older assertion cannot override a contradiction in the selected source feed.
+
+These are **source assertions**, not independent proof that a real bank feed is complete. Feed inventory, extraction integrity, watermark semantics, late-arrival guarantees, corrections and privacy controls must be reviewed with the institution. This in-memory reference cannot issue a production certification.

@@ -8,4 +8,6 @@ The adapter rejects unmapped source fields, including labels and model outputs. 
 
 The Swiss class always returns `ADAPTER_NOT_CONFIGURED`. Its JSON template has no mappings or confirmed fields. A real institution must approve its data dictionary, timestamp and amount semantics, pseudonymization, permitted fields, and source schema version before configuration. Future Kaggle dataset adapters must implement the same protocol and prove both field mapping and business-semantic equivalence; no dataset is selected or mapped here.
 
+Increment 4B introduces a separate schema-2 posting contract but does not configure a real bank adapter for it. The current generic adapter still emits canonical v1 transactions only. A future v2 adapter needs approved signed-amount and account-role mapping, explicit economic-transfer linkage rules and lifecycle observation provenance. It cannot infer an incoming leg from a v1 outgoing record.
+
 Features, inference, AML decisions, graph construction, and policy actions are outside adapters. No historical V1 implementation or model artifact was migrated.

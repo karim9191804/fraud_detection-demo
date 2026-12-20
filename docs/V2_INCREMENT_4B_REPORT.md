@@ -1,0 +1,9 @@
+# Increment 4B acceptance report
+
+Status: implementation submitted for independent review. GitHub PR and final CI evidence are recorded in the external handoff after checks; this tracked report intentionally omits its own commit SHA.
+
+The increment introduces schema-2 account postings with bidirectional signed flows and explicit economic-transfer grouping, immutable status and label observations with as-of resolution, source-scoped coverage assertions, a v1-compatible versioned history view, an opt-in timezone-provenance execution configuration, conservative graph-edge preparation and temporal evaluation history interfaces. Canonical v1, its generic adapter and all 24 FeatureSet-v1 definitions remain unchanged. No dataset, training, banking-specific mapping, production AML decision or scoring route is added. New modules use existing dependencies only.
+
+The documented gates remain: real source and target semantics, bank-approved account and transfer linkage, independently certified feed completeness, versioned status and label provenance, verified IANA zone bytes in each execution environment, and a new approved FeatureSet before using bidirectional postings as model inputs. The reference stores are in-memory; source certification metadata is not proof of bank completeness. Version locking without artifact hashes is not a comprehensive supply-chain guarantee. Basic changed-file and tracked-path checks are not a full secret scan or security audit.
+
+Local synthetic validation: 240 V2 tests passed (216 baseline plus 24 focused 4B regressions); Ruff, compilation and `pip check` passed. FastAPI smoke tests returned `/health` 200 and `/ready` 503. One upstream Starlette/AnyIO deprecation warning remains. Final CI status is recorded after GitHub validation in the review ZIP handoff. Do not merge or start Increment 5 without explicit owner approval.

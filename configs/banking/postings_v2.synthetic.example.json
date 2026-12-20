@@ -1,0 +1,49 @@
+[
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "internal-debit",
+    "transaction_type": "TRANSFER", "direction": "DEBIT", "amount": "-123.4500", "currency": "CHF",
+    "impacted_account_token": "account-a", "counterparty_account_token": "account-b",
+    "economic_transfer_id": "flow-1", "transfer_scope": "INTERNAL",
+    "event_time": "2026-03-01T10:00:00Z", "ingested_at": "2026-03-01T10:00:01Z"
+  },
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "internal-credit",
+    "transaction_type": "TRANSFER", "direction": "CREDIT", "amount": "123.4500", "currency": "CHF",
+    "impacted_account_token": "account-b", "counterparty_account_token": "account-a",
+    "economic_transfer_id": "flow-1", "transfer_scope": "INTERNAL",
+    "event_time": "2026-03-01T10:00:00Z", "ingested_at": "2026-03-01T10:00:02Z"
+  },
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "external-out",
+    "transaction_type": "TRANSFER", "direction": "DEBIT", "amount": "-20", "currency": "CHF",
+    "impacted_account_token": "account-a", "counterparty_account_token": "external-token",
+    "transfer_scope": "EXTERNAL", "event_time": "2026-03-01T11:00:00Z",
+    "ingested_at": "2026-03-01T11:00:01Z"
+  },
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "external-in",
+    "transaction_type": "TRANSFER", "direction": "CREDIT", "amount": "20", "currency": "CHF",
+    "impacted_account_token": "account-a", "counterparty_account_token": "external-token",
+    "transfer_scope": "EXTERNAL", "event_time": "2026-03-01T12:00:00Z",
+    "ingested_at": "2026-03-01T12:00:01Z"
+  },
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "refund",
+    "transaction_type": "REFUND", "direction": "CREDIT", "amount": "5", "currency": "CHF",
+    "impacted_account_token": "account-a", "original_transaction_id": "external-out",
+    "event_time": "2026-03-02T10:00:00Z", "ingested_at": "2026-03-02T10:00:01Z"
+  },
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "reversal",
+    "transaction_type": "REVERSAL", "direction": "DEBIT", "amount": "-5", "currency": "CHF",
+    "impacted_account_token": "account-a", "original_transaction_id": "refund",
+    "event_time": "2026-03-03T10:00:00Z", "ingested_at": "2026-03-03T10:00:01Z"
+  },
+  {
+    "schema_version": "2", "bank_namespace": "synthetic-bank", "transaction_id": "incomplete-in",
+    "transaction_type": "TRANSFER", "direction": "CREDIT", "amount": "7", "currency": "CHF",
+    "impacted_account_token": "account-a", "counterparty_account_token": null,
+    "transfer_scope": "UNKNOWN", "event_time": "2026-03-04T10:00:00Z",
+    "ingested_at": "2026-03-04T10:00:01Z"
+  }
+]

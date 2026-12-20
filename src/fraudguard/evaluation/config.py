@@ -13,7 +13,7 @@ from fraudguard.evaluation.cold_start import COHORT_NAMES
 class TemporalEvaluationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    protocol_version: Literal["1"] = "1"
+    protocol_version: Literal["1", "2"] = "1"
     dataset_id: str
     dataset_provenance: str
     dataset_schema_version: str
@@ -35,6 +35,9 @@ class TemporalEvaluationConfig(BaseModel):
     label_policy: Literal["confirmed_available_by_train_cutoff"] = (
         "confirmed_available_by_train_cutoff"
     )
+    transaction_observation_protocol_version: Literal["1", "2"] = "1"
+    label_observation_protocol_version: Literal["1", "2"] = "1"
+    coverage_observation_protocol_version: Literal["1", "2"] = "1"
     enabled_cohorts: tuple[str, ...] = COHORT_NAMES
 
     @field_validator("holdout_start_utc", "holdout_end_utc")
@@ -67,9 +70,23 @@ class TemporalEvaluationConfig(BaseModel):
         if (not self.enabled_cohorts or len(set(self.enabled_cohorts)) != len(self.enabled_cohorts)
             or any(name not in COHORT_NAMES for name in self.enabled_cohorts)):
             raise ValueError("Enabled cohorts must be unique recognized definitions")
+        if self.protocol_version == "1" and any(version != "1" for version in (
+            self.transaction_observation_protocol_version,
+            self.label_observation_protocol_version,
+            self.coverage_observation_protocol_version,
+        )):
+            raise ValueError("Observation protocol 2 requires evaluation protocol 2")
         return self
 
     @property
     def identity(self) -> str:
-        encoded = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        payload = self.model_dump(mode="json")
+        if self.protocol_version == "1":
+            for field in (
+                "transaction_observation_protocol_version",
+                "label_observation_protocol_version",
+                "coverage_observation_protocol_version",
+            ):
+                payload.pop(field)
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

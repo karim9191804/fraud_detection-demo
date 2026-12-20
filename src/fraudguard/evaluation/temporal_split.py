@@ -8,23 +8,35 @@ from datetime import datetime, timedelta
 from importlib.metadata import PackageNotFoundError, version
 
 from fraudguard.contracts.evaluation import EvaluationSample
+from fraudguard.contracts.feature import FeatureExecutionConfigV2
+from fraudguard.contracts.label_history import LabelHistoryStore
 from fraudguard.evaluation.cold_start import assign_cohorts, summarize_cohorts
 from fraudguard.evaluation.config import TemporalEvaluationConfig
 from fraudguard.evaluation.manifests import EvaluationManifest, ExclusionRecord, FoldManifest
+from fraudguard.feature_store.coverage_v2 import CoverageHistoryStore
+from fraudguard.feature_store.versioned import VersionedHistoricalStore
 
 
-def _environment() -> tuple[tuple[str, str], ...]:
+def _environment(samples: tuple[EvaluationSample, ...]) -> tuple[tuple[str, str], ...]:
     try:
         tzdata_version = version("tzdata")
     except PackageNotFoundError:
         tzdata_version = "not-installed"
-    return tuple(sorted((
+    metadata = [
         ("python", platform.python_version()),
         ("implementation", platform.python_implementation()),
         ("tzdata_package", tzdata_version),
         ("tzdb_source", "system-or-package-not-proven"),
         ("platform", sys.platform),
-    )))
+    ]
+    execution = samples[0].features.execution_config
+    if isinstance(execution, FeatureExecutionConfigV2):
+        metadata.extend((
+            ("feature_tzdb_source", execution.tzdb_source),
+            ("feature_tzdb_sha256", execution.tzdb_sha256 or "UNVERIFIED"),
+            ("feature_tzdb_verified", str(execution.tzdb_verified)),
+        ))
+    return tuple(sorted(metadata))
 
 
 def _fingerprint(samples: tuple[EvaluationSample, ...]) -> str:
@@ -52,8 +64,28 @@ def _decision_reasons(
 
 
 class TemporalSplitter:
-    def __init__(self, config: TemporalEvaluationConfig) -> None:
+    def __init__(
+        self, config: TemporalEvaluationConfig, *,
+        label_history: LabelHistoryStore | None = None,
+        transaction_history: VersionedHistoricalStore | None = None,
+        coverage_history: CoverageHistoryStore | None = None,
+    ) -> None:
         self.config = config
+        self.label_history = label_history
+        self.transaction_history = transaction_history
+        self.coverage_history = coverage_history
+        if ((label_history is None) !=
+            (config.label_observation_protocol_version == "1")):
+            raise ValueError("Label observation protocol and history source mismatch")
+        if ((transaction_history is None) !=
+            (config.transaction_observation_protocol_version == "1")):
+            raise ValueError("Transaction observation protocol and history source mismatch")
+        if ((coverage_history is None) !=
+            (config.coverage_observation_protocol_version == "1")):
+            raise ValueError("Coverage observation protocol and history source mismatch")
+        if (transaction_history is not None and transaction_history.coverage_history is not None
+            and transaction_history.coverage_history is not coverage_history):
+            raise ValueError("Evaluation coverage history differs from feature history")
 
     def split(self, samples: tuple[EvaluationSample, ...]) -> EvaluationManifest:
         config = self.config
@@ -68,6 +100,16 @@ class TemporalSplitter:
             raise ValueError("Duplicate tenant-scoped transaction identity")
         for sample in ordered:
             tx, features, label = sample.transaction, sample.features, sample.label
+            if self.transaction_history is not None:
+                observation = self.transaction_history.resolve_as_of(
+                    tx.bank_namespace, tx.transaction_id, features.decision_cutoff
+                )
+                if observation is None or not isinstance(observation.transaction, type(tx)):
+                    raise ValueError("Transaction observation unavailable at decision cutoff")
+                source = observation.transaction.model_dump(exclude={"transaction_status"})
+                current = tx.model_dump(exclude={"transaction_status"})
+                if source != current:
+                    raise ValueError("Transaction observation identity mismatch")
             if tx.schema_version != config.dataset_schema_version:
                 raise ValueError("Dataset schema version mismatch")
             if features.manifest_compatibility_key != (
@@ -130,7 +172,18 @@ class TemporalSplitter:
             excluded_training = []
             for index in train_candidates:
                 reasons = list(_decision_reasons(ordered[index], train_end, "train"))
-                label = ordered[index].label
+                if self.label_history is None:
+                    label = ordered[index].label
+                else:
+                    tx = ordered[index].transaction
+                    label = self.label_history.evaluation_label_as_of(
+                        tx.bank_namespace, tx.transaction_id, config.target_definition,
+                        train_end,
+                    )
+                    if label is not None and label.dataset_provenance != config.dataset_provenance:
+                        raise ValueError("As-of label provenance mismatch")
+                    if label is not None and label.state_observed_at < tx.event_time:
+                        raise ValueError("As-of label precedes transaction event")
                 if label is None or not label.usable_at(train_end):
                     reasons.append("label_unavailable_by_train_cutoff")
                 if reasons:
@@ -190,6 +243,11 @@ class TemporalSplitter:
                 raise RuntimeError("Partition contamination")
             folds.append(fold)
             prior_embargo.append((validation_end, embargo_end))
+        fingerprints = tuple(sorted((name, store.identity) for name, store in (
+            ("transaction", self.transaction_history),
+            ("label", self.label_history),
+            ("coverage", self.coverage_history),
+        ) if store is not None))
         return EvaluationManifest(
             protocol_version=config.protocol_version, dataset_id=config.dataset_id,
             dataset_fingerprint=_fingerprint(ordered),
@@ -198,10 +256,16 @@ class TemporalSplitter:
             feature_set_id=config.feature_set_id, feature_set_version=config.feature_set_version,
             feature_execution_config_id=config.feature_execution_config_id,
             evaluation_config_id=config.identity, target_definition=config.target_definition,
-            label_policy=config.label_policy, random_seed=config.random_seed,
+            label_policy=config.label_policy,
+            transaction_observation_protocol_version=(
+                config.transaction_observation_protocol_version
+            ),
+            label_observation_protocol_version=config.label_observation_protocol_version,
+            coverage_observation_protocol_version=config.coverage_observation_protocol_version,
+            observation_fingerprints=fingerprints, random_seed=config.random_seed,
             holdout_start_utc=config.holdout_start_utc,
             holdout_end_utc=config.holdout_end_utc, holdout_indices=holdout,
             holdout_partition_indices=holdout_partition, excluded_holdout=excluded_holdout,
             cohort_definition_version="1", cohort_definitions=config.enabled_cohorts,
-            environment=_environment(), folds=tuple(folds),
+            environment=_environment(ordered), folds=tuple(folds),
         )
