@@ -11,3 +11,6 @@ The Swiss class always returns `ADAPTER_NOT_CONFIGURED`. Its JSON template has n
 Increment 4B introduces a separate schema-2 posting contract but does not configure a real bank adapter for it. The current generic adapter still emits canonical v1 transactions only. A future v2 adapter needs approved signed-amount and account-role mapping, explicit economic-transfer linkage rules and lifecycle observation provenance. It cannot infer an incoming leg from a v1 outgoing record.
 
 Features, inference, AML decisions, graph construction, and policy actions are outside adapters. No historical V1 implementation or model artifact was migrated.
+# Increment 5 schema-2 synthetic mapping
+
+`GenericPostingAdapter` accepts a validated version-1 `PostingAdapterConfig` and maps a synthetic source record into `BankingPostingV2`. It uses exact Decimal parsing, strict source field allowlists, explicit enum maps and UTC normalization. Lifecycle status is returned separately; a status value alone does not create the versioned `TransactionObservation` required for historical replay. `configs/banking/postings_v2.synthetic.mapping.json` demonstrates the contract. `SwissBankAdapter` remains unconfigured pending a bank-approved source dictionary and status chronology.

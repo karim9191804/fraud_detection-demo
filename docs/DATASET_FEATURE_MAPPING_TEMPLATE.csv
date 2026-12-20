@@ -1,0 +1,8 @@
+feature_id,candidate_dataset_field,compatibility,derivation_rule,availability_provenance,coverage_evidence,target_semantics_review,license_review,notes
+posting_amount_signed,,UNVERIFIED,,,,,,
+incoming_posting_count_30d,,UNVERIFIED,,,,,,
+outgoing_posting_count_30d,,UNVERIFIED,,,,,,
+incoming_amount_same_currency_30d,,UNVERIFIED,,,,,,
+outgoing_amount_same_currency_30d,,UNVERIFIED,,,,,,
+net_flow_same_currency_30d,,UNVERIFIED,,,,,,
+distinct_counterparties_30d,,UNVERIFIED,,,,,,

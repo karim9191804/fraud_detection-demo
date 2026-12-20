@@ -1,0 +1,27 @@
+{
+  "schema_id": "synthetic-postings-v2",
+  "adapter_version": "1",
+  "bank_namespace": "synthetic-bank",
+  "timestamp_format": "iso8601",
+  "source_timezone": "Europe/Zurich",
+  "allowed_currencies": ["CHF", "EUR", "USD"],
+  "currency_map": {"SFR": "CHF"},
+  "transaction_type_map": {"WIRE": "TRANSFER", "CARD": "CARD_PAYMENT", "RETURN": "REFUND"},
+  "direction_map": {"OUT": "DEBIT", "IN": "CREDIT"},
+  "transfer_scope_map": {"INSIDE": "INTERNAL", "OUTSIDE": "EXTERNAL", "UNSPECIFIED": "UNKNOWN"},
+  "lifecycle_status_map": {"BOOKED": "POSTED", "PENDING": "PENDING", "REVERSED": "REVERSED"},
+  "mappings": [
+    {"source": "synthetic_id", "target": "transaction_id", "source_type": "string", "transform": "text"},
+    {"source": "synthetic_kind", "target": "transaction_type", "source_type": "string", "transform": "transaction_type"},
+    {"source": "synthetic_direction", "target": "direction", "source_type": "string", "transform": "direction"},
+    {"source": "synthetic_amount", "target": "amount", "source_type": "decimal_string", "transform": "decimal"},
+    {"source": "synthetic_currency", "target": "currency", "source_type": "string", "transform": "currency"},
+    {"source": "synthetic_account", "target": "impacted_account_token", "source_type": "string", "transform": "text"},
+    {"source": "synthetic_counterparty", "target": "counterparty_account_token", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"},
+    {"source": "synthetic_transfer_id", "target": "economic_transfer_id", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"},
+    {"source": "synthetic_scope", "target": "transfer_scope", "source_type": "string", "transform": "transfer_scope", "required": false, "missing_policy": "omit"},
+    {"source": "synthetic_original_id", "target": "original_transaction_id", "source_type": "string", "transform": "text", "required": false, "missing_policy": "omit"},
+    {"source": "synthetic_event_time", "target": "event_time", "source_type": "datetime_string", "transform": "timestamp"},
+    {"source": "synthetic_status", "target": "lifecycle_status", "source_type": "string", "transform": "lifecycle_status", "required": false, "missing_policy": "omit"}
+  ]
+}

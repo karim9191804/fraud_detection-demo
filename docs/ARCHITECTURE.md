@@ -131,3 +131,6 @@ succeed so the pipeline runs end-to-end. This is why the public demo can
 faithfully exercise every architectural property (dedup, conflict
 handling, cycle detection, decision routing, audit, restart recovery)
 while producing scores that carry no predictive meaning.
+# Increment 5 candidate feature mapping
+
+The schema-2 synthetic posting adapter and `BidirectionalFeatureEngine` are separate from the existing v1 adapter and 24-feature engine. Source configuration and result execution configuration have independent identities. The new candidate features require source-certified account history and selected posted observations as-of the decision; monetary totals stay in one currency. `FEATURESET_V2_SPECIFICATION.md` records conceptual dependencies and blocked uses. The bank-specific `SwissBankAdapter` remains unconfigured.

@@ -23,3 +23,10 @@ transaction_type,UNCHANGED,NEW_DEFINITION_REQUIRED,Transfer now includes both di
 tx_count_1h,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting versus economic-event count must be defined
 tx_count_24h,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting versus economic-event count must be defined
 tx_count_30d,UNCHANGED,NEW_DEFINITION_REQUIRED,Posting versus economic-event count must be defined
+posting_amount_signed,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Exact schema-2 target posting amount in original currency
+incoming_posting_count_30d,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Counts prior eligible credit postings on impacted account
+outgoing_posting_count_30d,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Counts prior eligible debit postings on impacted account
+incoming_amount_same_currency_30d,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Exact credit cohort in target original currency
+outgoing_amount_same_currency_30d,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Exact debit cohort in target original currency
+net_flow_same_currency_30d,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Same-currency signed posting flow only
+distinct_counterparties_30d,NOT_IN_V1,IMPLEMENTED_CANDIDATE,Unavailable when an eligible counterparty is missing

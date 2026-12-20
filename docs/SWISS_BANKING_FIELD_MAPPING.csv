@@ -1,0 +1,30 @@
+candidate_field,canonical_target,contract_status,necessity,bank_confirmation,source_mapping_status,availability_requirement,notes
+transaction_identity,transaction_id,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Event and ingestion provenance,Source identity semantics unconfirmed
+economic_transfer_identity,economic_transfer_id,SUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Link known before decision,Required for trusted internal deduplication
+event_timestamp,event_time,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Exact UTC normalized event instant,Source zone and clock semantics unconfirmed
+trusted_ingestion_timestamp,ingested_at,SUPPORTED,REQUIRED,REQUIRED,TRUSTED_RUNTIME,Trusted adapter clock,Do not trust payload as local ingestion
+source_availability_timestamp,data_available_at,SUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Must not precede trusted ingestion,Needs bank source provenance
+signed_amount,amount,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Exact Decimal text,No floating point conversion
+currency,currency,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Original currency known before decision,No unapproved FX conversion
+transaction_type,transaction_type,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Source type map as-of,Current enum categories only
+direction,direction,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Impacted account balance effect,Debit and credit sign mapping requires bank review
+impacted_account,impacted_account_token,SUPPORTED,REQUIRED,REQUIRED,UNCONFIGURED,Tenant-scoped pseudonym,Must be stable across history
+counterparty_account,counterparty_account_token,SUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Known before decision,Missing value is explicit
+transfer_scope,transfer_scope,SUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Verified internal external classification,Unknown is allowed
+original_posting_reference,original_transaction_id,SUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Required for refund or reversal,No inferred reference
+source_event_identity,source_event_id,SUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Available before decision,Replay and deduplication provenance
+lifecycle_status,status,REQUIRES_OBSERVATION_CONTRACT,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned observation availability,Separate from immutable base posting
+status_effective_timestamp,status_effective_at,REQUIRES_OBSERVATION_CONTRACT,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned effective time,Correction and stale ordering policy needed
+transfer_channel,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned context observation,Do not infer from payment type
+payment_context,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned context observation,Standing or instant payment support unconfirmed
+pseudonymized_customer,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned relationship observation,Authorized use only
+account_type,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned account observation,Authorized use only
+account_opening_date,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Known-at date required,No present-day backfill
+customer_segment,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned customer observation,Authorized use only
+customer_risk_class,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned sensitive observation,Authorization needed
+kyc_verification,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned sensitive observation,Authorization needed
+counterparty_country,none,REQUIRES_EXTENSION,OPTIONAL,REQUIRED,UNCONFIGURED,Verified geographic provenance,No inferred cross-border status
+domestic_cross_border_category,none,UNSUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Verified jurisdiction context,Not derivable from currency alone
+instant_payment_category,none,UNSUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned scheme classification,Source support unconfirmed
+standing_order_category,none,UNSUPPORTED,OPTIONAL,REQUIRED,UNCONFIGURED,Versioned scheme classification,Source support unconfirmed
+cash_category,transaction_type,PARTIAL,OPTIONAL,REQUIRED,UNCONFIGURED,Source type map as-of,Deposit and withdrawal enums exist but coverage unknown

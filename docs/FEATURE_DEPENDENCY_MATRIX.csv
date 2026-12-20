@@ -27,3 +27,10 @@ transaction_type,1,transaction_type,False,none,False,False,Not monetary,TRANSFER
 tx_count_1h,1,bank_namespace|source_account_token|event_time|ingested_at|data_available_at|transaction_status,True,1:00:00,True,True,Not monetary,TRANSFER|CARD_PAYMENT|WITHDRAWAL|DEPOSIT|REFUND|REVERSAL,IMPLEMENTED,UNCONFIRMED
 tx_count_24h,1,bank_namespace|source_account_token|event_time|ingested_at|data_available_at|transaction_status,True,"1 day, 0:00:00",True,True,Not monetary,TRANSFER|CARD_PAYMENT|WITHDRAWAL|DEPOSIT|REFUND|REVERSAL,IMPLEMENTED,UNCONFIRMED
 tx_count_30d,1,bank_namespace|source_account_token|event_time|ingested_at|data_available_at|transaction_status,True,"30 days, 0:00:00",True,True,Not monetary,TRANSFER|CARD_PAYMENT|WITHDRAWAL|DEPOSIT|REFUND|REVERSAL,IMPLEMENTED,UNCONFIRMED
+posting_amount_signed,1,amount|currency,False,none,False,False,Original currency only,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
+incoming_posting_count_30d,1,bank_namespace|impacted_account_token|direction|event_time|status,True,30d,True,True,Count across currencies,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
+outgoing_posting_count_30d,1,bank_namespace|impacted_account_token|direction|event_time|status,True,30d,True,True,Count across currencies,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
+incoming_amount_same_currency_30d,1,amount|currency|direction|impacted_account_token|status,True,30d,True,True,Target currency only,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
+outgoing_amount_same_currency_30d,1,amount|currency|direction|impacted_account_token|status,True,30d,True,True,Target currency only,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
+net_flow_same_currency_30d,1,amount|currency|direction|impacted_account_token|status,True,30d,True,True,Target currency only,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
+distinct_counterparties_30d,1,counterparty_account_token|impacted_account_token|status,True,30d,True,True,Not monetary,SCHEMA_2_CANDIDATE,IMPLEMENTED,UNCONFIRMED
