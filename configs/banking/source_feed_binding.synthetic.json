@@ -1,0 +1,11 @@
+{
+  "protocol_version": "1",
+  "bank_namespace": "synthetic-bank",
+  "source_feed": "synthetic-feed",
+  "observation_source_ids": ["synthetic-status-source"],
+  "coverage_source_ids": ["synthetic-coverage-certifier"],
+  "revision_id": "synthetic-binding-1",
+  "available_at": "2026-01-01T00:00:00Z",
+  "provenance": "synthetic-reference-only",
+  "status": "SYNTHETIC_VERIFIED"
+}

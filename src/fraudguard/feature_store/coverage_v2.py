@@ -138,11 +138,12 @@ class CoverageHistoryStore:
     def _relevant(
         self, bank_namespace: str, scope: EntityScope, token: str, feed: str,
         event_types: frozenset[TransactionType], start: datetime, end: datetime,
-        cutoff: datetime,
+        cutoff: datetime, source_ids: frozenset[str] | None = None,
     ) -> tuple[CoverageAssertion, ...]:
         return tuple(sorted((item for item in self._active_as_of(cutoff)
             if item.bank_namespace == bank_namespace and item.entity_scope is scope
             and item.entity_token == token and item.source_feed == feed
+            and (source_ids is None or item.source_id in source_ids)
             and not event_types.isdisjoint(item.event_types)
             and item.start < end and item.end > start
             ), key=lambda item: (
@@ -153,14 +154,19 @@ class CoverageHistoryStore:
         self, bank_namespace: str, scope: EntityScope, token: str, feed: str,
         event_types: tuple[TransactionType, ...], start: datetime, end: datetime,
         cutoff: datetime, observed_count: int | None = None,
+        source_ids: tuple[str, ...] | None = None,
     ) -> CoverageResolution:
         begin, finish = normalize_utc(start), normalize_utc(end)
         if (begin >= finish or not event_types
             or len(set(event_types)) != len(event_types)
-            or observed_count is not None and observed_count < 0):
+            or observed_count is not None and observed_count < 0
+            or source_ids is not None and (
+                not source_ids or len(set(source_ids)) != len(source_ids)
+            )):
             raise ValueError("Invalid coverage query")
         relevant = self._relevant(bank_namespace, scope, token, feed,
-                                  frozenset(event_types), begin, finish, cutoff)
+                                  frozenset(event_types), begin, finish, cutoff,
+                                  frozenset(source_ids) if source_ids is not None else None)
         revisions = tuple(item.revision_id for item in relevant)
         if not relevant:
             return CoverageResolution(state="MISSING", assertion_revisions=())
@@ -186,6 +192,20 @@ class CoverageHistoryStore:
         else:
             state = "UNCERTIFIED"
         return CoverageResolution(state=state, assertion_revisions=revisions)
+
+    def evidence_identity_as_of(
+        self, bank_namespace: str, scope: EntityScope, token: str, feed: str,
+        event_types: tuple[TransactionType, ...], start: datetime, end: datetime,
+        cutoff: datetime, *, source_ids: tuple[str, ...],
+    ) -> str:
+        """Fingerprint only bound assertions visible by this decision cutoff."""
+        relevant = self._relevant(
+            bank_namespace, scope, token, feed, frozenset(event_types),
+            normalize_utc(start), normalize_utc(end), cutoff, frozenset(source_ids),
+        )
+        payload = [item.model_dump(mode="json") for item in relevant]
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     def complete_intervals_as_of(
         self, bank_namespace: str, account_token: str, feed: str, cutoff: datetime
