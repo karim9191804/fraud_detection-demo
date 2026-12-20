@@ -358,3 +358,130 @@ def test_graph_snapshot_rejects_future_cross_tenant_and_inductive_contamination(
     validate_inductive_nodes(training, evaluation, ("c",))
     with pytest.raises(ValueError, match="contamination"):
         validate_inductive_nodes(training, evaluation, ("a",))
+
+
+def timed_sample(
+    event_day: float, transaction_id: str, *, available_day: float,
+    decision_day: float, label_day: float | None = None, tenant: str = "tenant-a",
+) -> EvaluationSample:
+    tx = transaction(event_day, transaction_id, tenant=tenant)
+    tx = CanonicalTransaction.model_validate({
+        **tx.model_dump(), "ingested_at": START + available_day * DAY,
+    })
+    features = FeatureEngine(MemoryHistoricalStore()).compute(
+        tx, START + decision_day * DAY
+    )
+    observed = START + (event_day + 0.1 if label_day is None else label_day) * DAY
+    label = EvaluationLabel(
+        bank_namespace=tenant, transaction_id=transaction_id,
+        target_definition="confirmed_fraud_v1", state=LabelState.CONFIRMED,
+        value=True, state_observed_at=observed, available_at=observed,
+        dataset_provenance="synthetic-fixture",
+    )
+    return EvaluationSample(tx, features, label)
+
+
+def test_training_rejects_late_transaction_and_records_both_reasons():
+    data = list(records())
+    data[1] = timed_sample(1, "tx-1", available_day=4, decision_day=4)
+    fold = TemporalSplitter(config()).split(tuple(data)).folds[0]
+    assert fold.train_candidate_indices == (0, 1)
+    assert fold.train_indices == (0,)
+    assert fold.excluded_training[0].index == 1
+    assert fold.excluded_training[0].reasons == (
+        "transaction_unavailable_by_train_cutoff", "decision_after_train_cutoff"
+    )
+    assert fold.excluded_unavailable_label_indices == ()
+
+
+def test_training_rejects_late_feature_decision_even_with_early_transaction():
+    data = list(records())
+    data[1] = timed_sample(1, "tx-1", available_day=1, decision_day=4)
+    fold = TemporalSplitter(config()).split(tuple(data)).folds[0]
+    assert fold.train_indices == (0,)
+    assert fold.excluded_training[0].reasons == ("decision_after_train_cutoff",)
+
+
+def test_validation_late_decision_stays_in_event_partition_with_reason():
+    data = (*records(), sample(2, "valid-at-day-2"))
+    data = tuple(timed_sample(2, "tx-2", available_day=2, decision_day=7)
+                 if item.transaction.transaction_id == "tx-2" else item for item in data)
+    manifest = TemporalSplitter(config()).split(data)
+    fold = manifest.folds[0]
+    assert len(fold.validation_partition_indices) == 2
+    assert len(fold.validation_indices) == 1
+    assert fold.excluded_validation[0].reasons == ("decision_after_validation_cutoff",)
+    assert fold.excluded_validation[0].index not in fold.train_indices
+    assert fold.excluded_validation[0].index not in manifest.holdout_indices
+
+
+def test_late_arrival_is_not_backdated_or_moved_to_another_fold():
+    data = (*records(), sample(2, "valid-at-day-2"))
+    data = tuple(timed_sample(2, "tx-2", available_day=4, decision_day=4)
+                 if item.transaction.transaction_id == "tx-2" else item for item in data)
+    manifest = TemporalSplitter(config()).split(data)
+    first = manifest.folds[0]
+    assert first.excluded_validation[0].reasons == (
+        "transaction_unavailable_by_validation_cutoff",
+        "decision_after_validation_cutoff",
+    )
+    assert first.excluded_validation[0].index in first.validation_partition_indices
+    assert all(first.excluded_validation[0].index not in fold.validation_indices
+               for fold in manifest.folds)
+
+
+def test_holdout_late_decision_is_excluded_without_moving_event():
+    data = list(records())
+    data[9] = timed_sample(9, "tx-9", available_day=9, decision_day=13)
+    manifest = TemporalSplitter(config()).split(tuple(data))
+    assert manifest.holdout_partition_indices == (9, 10)
+    assert manifest.holdout_indices == (10,)
+    assert manifest.excluded_holdout[0].index == 9
+    assert manifest.excluded_holdout[0].reasons == ("decision_after_holdout_cutoff",)
+
+
+def test_exact_cutoffs_are_eligible_and_keep_valid_assignments():
+    baseline = TemporalSplitter(config()).split(records())
+    data = list(records())
+    data[1] = timed_sample(1, "tx-1", available_day=2,
+                           decision_day=2, label_day=2)
+    data[2] = timed_sample(2, "tx-2", available_day=3, decision_day=3)
+    data[9] = timed_sample(9, "tx-9", available_day=12, decision_day=12)
+    boundary = TemporalSplitter(config()).split(tuple(data))
+    assert tuple((fold.train_indices, fold.validation_indices) for fold in boundary.folds) == (
+        tuple((fold.train_indices, fold.validation_indices) for fold in baseline.folds)
+    )
+    assert boundary.holdout_indices == baseline.holdout_indices
+    assert boundary.folds[0].excluded_training == ()
+    assert boundary.folds[0].excluded_validation == ()
+    assert boundary.excluded_holdout == ()
+
+
+def test_exclusion_manifest_is_deterministic_and_tenant_scoped():
+    data = (*records(), timed_sample(2, "other-tenant-valid", available_day=2,
+                                     decision_day=2, tenant="tenant-b"))
+    data = tuple(timed_sample(1, "tx-1", available_day=4, decision_day=4)
+                 if item.transaction.transaction_id == "tx-1" else item for item in data)
+    first = TemporalSplitter(config()).split(data)
+    second = TemporalSplitter(config()).split(tuple(reversed(data)))
+    assert first == second
+    assert first.identity == second.identity
+    assert len(first.folds[0].validation_indices) == 2
+
+
+def test_as_of_metrics_separate_unavailable_decisions_and_labels():
+    samples = (
+        timed_sample(0, "valid", available_day=0, decision_day=0),
+        timed_sample(0, "late-transaction", available_day=2, decision_day=2),
+        timed_sample(0, "late-decision", available_day=0, decision_day=2),
+        timed_sample(0, "late-label", available_day=0, decision_day=0, label_day=3),
+        timed_sample(0, "exact-boundary", available_day=1, decision_day=1,
+                     label_day=1),
+    )
+    report = evaluate_available_labels(samples, (0.9, 0.8, 0.7, 0.6, 0.5),
+        as_of=START + DAY, threshold=0.5, alert_budget=1, fpr_limit=0.1)
+    assert report.support == 2
+    assert report.excluded_unavailable_transaction == 1
+    assert report.excluded_future_decision == 1
+    assert report.excluded_unavailable_decision == 2
+    assert report.excluded_unconfirmed == 1

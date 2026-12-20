@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from fraudguard.contracts.evaluation import EvaluationSample
+from fraudguard.contracts.transaction import normalize_utc
 
 
 @dataclass(frozen=True)
@@ -19,11 +20,17 @@ class BinaryMetrics:
     positives: int
     negatives: int
     excluded_unconfirmed: int
+    excluded_unavailable_transaction: int
+    excluded_future_decision: int
     confusion: tuple[int, int, int, int]  # TN, FP, FN, TP
     values: tuple[tuple[str, Metric], ...]
 
     def get(self, name: str) -> Metric:
         return dict(self.values)[name]
+
+    @property
+    def excluded_unavailable_decision(self) -> int:
+        return self.excluded_unavailable_transaction + self.excluded_future_decision
 
 
 def _metric(numerator: float, denominator: float, reason: str) -> Metric:
@@ -39,6 +46,8 @@ def binary_metrics(
     fpr_limit: float,
     calibration_bins: int = 10,
     excluded_unconfirmed: int = 0,
+    excluded_unavailable_transaction: int = 0,
+    excluded_future_decision: int = 0,
 ) -> BinaryMetrics:
     if len(labels) != len(scores) or not all(type(label) is bool for label in labels):
         raise ValueError("Aligned confirmed boolean labels are required")
@@ -50,7 +59,9 @@ def binary_metrics(
         or not (0 <= threshold <= 1 and 0 <= fpr_limit <= 1)):
         raise ValueError("Threshold and FPR limit must be in [0,1]")
     if (type(alert_budget) is not int or type(calibration_bins) is not int
-        or type(excluded_unconfirmed) is not int or excluded_unconfirmed < 0
+        or any(type(count) is not int or count < 0 for count in (
+            excluded_unconfirmed, excluded_unavailable_transaction, excluded_future_decision
+        ))
         or alert_budget <= 0 or calibration_bins <= 0):
         raise ValueError("Positive alert budget and calibration bins required")
     size = len(labels)
@@ -136,6 +147,7 @@ def binary_metrics(
     else:
         values["expected_calibration_error"] = Metric(None, "empty_support")
     return BinaryMetrics(size, positives, negatives, excluded_unconfirmed,
+                         excluded_unavailable_transaction, excluded_future_decision,
                          (tn, fp, fn, tp), tuple(sorted(values.items())))
 
 
@@ -150,11 +162,23 @@ def evaluate_available_labels(
 ) -> BinaryMetrics:
     if len(samples) != len(scores):
         raise ValueError("Score count does not match evaluation samples")
-    eligible = tuple(index for index, sample in enumerate(samples)
-                     if sample.label is not None and sample.label.usable_at(as_of))
+    cutoff = normalize_utc(as_of)
+    unavailable_transaction = tuple(index for index, sample in enumerate(samples)
+                                    if sample.transaction.effective_available_at > cutoff)
+    future_decision = tuple(index for index, sample in enumerate(samples)
+                            if sample.transaction.effective_available_at <= cutoff
+                            and sample.features.decision_cutoff > cutoff)
+    decision_eligible = tuple(index for index, sample in enumerate(samples)
+                              if sample.transaction.effective_available_at <= cutoff
+                              and sample.features.decision_cutoff <= cutoff)
+    eligible = tuple(index for index in decision_eligible
+                     if samples[index].label is not None
+                     and samples[index].label.usable_at(cutoff))
     return binary_metrics(
         tuple(samples[index].label.value for index in eligible),
         tuple(scores[index] for index in eligible),
         threshold=threshold, alert_budget=alert_budget, fpr_limit=fpr_limit,
-        excluded_unconfirmed=len(samples) - len(eligible),
+        excluded_unconfirmed=len(decision_eligible) - len(eligible),
+        excluded_unavailable_transaction=len(unavailable_transaction),
+        excluded_future_decision=len(future_decision),
     )

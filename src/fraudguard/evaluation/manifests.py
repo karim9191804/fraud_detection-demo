@@ -4,7 +4,16 @@ import hashlib
 import json
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ExclusionRecord(BaseModel):
+    """Index in the fingerprinted sorted snapshot and stable eligibility reasons."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    index: int = Field(ge=0)
+    reasons: tuple[str, ...] = Field(min_length=1)
 
 
 class FoldManifest(BaseModel):
@@ -17,6 +26,10 @@ class FoldManifest(BaseModel):
     validation_end_utc: datetime
     train_indices: tuple[int, ...]
     validation_indices: tuple[int, ...]
+    train_candidate_indices: tuple[int, ...]
+    validation_partition_indices: tuple[int, ...]
+    excluded_training: tuple[ExclusionRecord, ...]
+    excluded_validation: tuple[ExclusionRecord, ...]
     purged_indices: tuple[int, ...]
     gap_indices: tuple[int, ...]
     embargo_indices: tuple[int, ...]
@@ -43,6 +56,8 @@ class EvaluationManifest(BaseModel):
     holdout_start_utc: datetime
     holdout_end_utc: datetime
     holdout_indices: tuple[int, ...]
+    holdout_partition_indices: tuple[int, ...]
+    excluded_holdout: tuple[ExclusionRecord, ...]
     cohort_definition_version: str
     cohort_definitions: tuple[str, ...]
     environment: tuple[tuple[str, str], ...]

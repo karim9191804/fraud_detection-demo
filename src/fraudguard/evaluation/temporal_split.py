@@ -4,13 +4,13 @@ import hashlib
 import json
 import platform
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from importlib.metadata import PackageNotFoundError, version
 
 from fraudguard.contracts.evaluation import EvaluationSample
 from fraudguard.evaluation.cold_start import assign_cohorts, summarize_cohorts
 from fraudguard.evaluation.config import TemporalEvaluationConfig
-from fraudguard.evaluation.manifests import EvaluationManifest, FoldManifest
+from fraudguard.evaluation.manifests import EvaluationManifest, ExclusionRecord, FoldManifest
 
 
 def _environment() -> tuple[tuple[str, str], ...]:
@@ -38,6 +38,17 @@ def _fingerprint(samples: tuple[EvaluationSample, ...]) -> str:
     ]
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _decision_reasons(
+    sample: EvaluationSample, cutoff: datetime, partition: str
+) -> tuple[str, ...]:
+    reasons = []
+    if sample.transaction.effective_available_at > cutoff:
+        reasons.append(f"transaction_unavailable_by_{partition}_cutoff")
+    if sample.features.decision_cutoff > cutoff:
+        reasons.append(f"decision_after_{partition}_cutoff")
+    return tuple(reasons)
 
 
 class TemporalSplitter:
@@ -73,10 +84,19 @@ class TemporalSplitter:
                 raise ValueError("Event outside frozen evaluation horizon")
 
         times = tuple(sample.transaction.event_time for sample in ordered)
-        holdout = tuple(index for index, time in enumerate(times)
-                        if config.holdout_start_utc <= time < config.holdout_end_utc)
-        if not holdout:
+        holdout_partition = tuple(index for index, time in enumerate(times)
+                                  if config.holdout_start_utc <= time < config.holdout_end_utc)
+        if not holdout_partition:
             raise ValueError("Final out-of-time holdout is empty")
+        excluded_holdout = tuple(ExclusionRecord(
+            index=index, reasons=reasons
+        ) for index in holdout_partition
+            if (reasons := _decision_reasons(ordered[index], config.holdout_end_utc, "holdout")))
+        excluded_holdout_indices = {item.index for item in excluded_holdout}
+        holdout = tuple(index for index in holdout_partition
+                        if index not in excluded_holdout_indices)
+        if not holdout:
+            raise ValueError("No holdout decisions available by holdout end")
         pre_holdout = tuple(index for index, time in enumerate(times)
                             if time < config.holdout_start_utc)
         if not pre_holdout:
@@ -107,16 +127,37 @@ class TemporalSplitter:
                 and not any(start <= times[index] < end for start, end in prior_embargo))
             if not train_candidates:
                 raise ValueError("Empty training partition")
+            excluded_training = []
+            for index in train_candidates:
+                reasons = list(_decision_reasons(ordered[index], train_end, "train"))
+                label = ordered[index].label
+                if label is None or not label.usable_at(train_end):
+                    reasons.append("label_unavailable_by_train_cutoff")
+                if reasons:
+                    excluded_training.append(ExclusionRecord(index=index, reasons=tuple(reasons)))
+            excluded_training = tuple(excluded_training)
+            excluded_training_indices = {item.index for item in excluded_training}
             train = tuple(index for index in train_candidates
-                if ordered[index].label is not None
-                and ordered[index].label.usable_at(train_end))
-            excluded = tuple(index for index in train_candidates if index not in train)
+                          if index not in excluded_training_indices)
+            excluded_labels = tuple(item.index for item in excluded_training
+                if "label_unavailable_by_train_cutoff" in item.reasons)
             if not train:
-                raise ValueError("No confirmed training labels available by training cutoff")
-            validation = tuple(index for index in pre_holdout
+                raise ValueError(
+                    "No confirmed training labels or eligible observations by training cutoff"
+                )
+            validation_partition = tuple(index for index in pre_holdout
                 if validation_start <= times[index] < validation_end)
-            if not validation:
+            if not validation_partition:
                 raise ValueError("Empty validation partition; fold count cannot be reduced")
+            excluded_validation = tuple(ExclusionRecord(
+                index=index, reasons=reasons
+            ) for index in validation_partition
+                if (reasons := _decision_reasons(ordered[index], validation_end, "validation")))
+            excluded_validation_indices = {item.index for item in excluded_validation}
+            validation = tuple(index for index in validation_partition
+                               if index not in excluded_validation_indices)
+            if not validation:
+                raise ValueError("No validation decisions available by validation end")
             purge_start = validation_start - timedelta(
                 seconds=config.gap_seconds + config.purge_seconds
             )
@@ -137,8 +178,12 @@ class TemporalSplitter:
                 number=fold_number, train_start_utc=train_start, train_end_utc=train_end,
                 validation_start_utc=validation_start, validation_end_utc=validation_end,
                 train_indices=train, validation_indices=validation,
+                train_candidate_indices=train_candidates,
+                validation_partition_indices=validation_partition,
+                excluded_training=excluded_training,
+                excluded_validation=excluded_validation,
                 purged_indices=purged, gap_indices=gap, embargo_indices=embargo,
-                excluded_unavailable_label_indices=excluded,
+                excluded_unavailable_label_indices=excluded_labels,
                 cohort_counts=counts, cohort_overlaps=overlaps,
             )
             if set(train) & set(validation) or set(holdout) & (set(train) | set(validation)):
@@ -156,6 +201,7 @@ class TemporalSplitter:
             label_policy=config.label_policy, random_seed=config.random_seed,
             holdout_start_utc=config.holdout_start_utc,
             holdout_end_utc=config.holdout_end_utc, holdout_indices=holdout,
+            holdout_partition_indices=holdout_partition, excluded_holdout=excluded_holdout,
             cohort_definition_version="1", cohort_definitions=config.enabled_cohorts,
             environment=_environment(), folds=tuple(folds),
         )
