@@ -1,0 +1,15 @@
+# Bidirectional candidate FeatureSet specification
+
+`banking-bidirectional-candidate` version `1` is separate from `banking-reference` version `1`. All 24 implemented v1 definitions and their outputs retain their existing contract. The new candidate has seven executable posting features in `src/fraudguard/features/banking_v2.py`. It is **not** an approved production input manifest. Every proposed feature is specified row by row in `FEATURESET_V2_REGISTRY.csv` with business definition, formula, fields, window, scope, currency, availability, point-in-time, Cold Start, missing policy, relevance, implementation, confirmation, sensitivity and training/serving status.
+
+## Implemented reference semantics
+
+The target signed amount is an exact Decimal in its original currency. Historical features use only selected `POSTED` schema-2 observations for the same tenant and impacted account with event time in `[target event time - 30 days, target event time)` and both base and status availability no later than decision cutoff. Full-feed certified account coverage for this exact window is required; conflicting, partial and missing coverage yield unavailable feature values. The source feed must match the configured versioned store. Each posting represents one impacted-account balance effect. A linked internal transfer therefore contributes one debit to its source account and one credit to its other account, never two observations to one account's count. No bank-wide economic-event count is inferred.
+
+Incoming and outgoing counts include all supported posting types and may span currencies because they count records. Amount sums and net flow use only the target's original currency; outgoing sums remain negative. Exact summation runs in an explicit sufficient Decimal context and does not depend on ambient precision. Distinct counterparties is unavailable if any eligible prior posting lacks a counterparty token. A source-certified complete interval with no eligible observations yields zero counts; the bank must still validate that certification. No history becomes null, not zero.
+
+Both replay and online simulation call `BidirectionalFeatureEngine.compute` with the same store and decision cutoff. The result records FeatureSet ID and version plus the verified timezone execution configuration ID. Source mapping configuration ID, coverage provenance and source snapshots must also be captured by future training/serving manifests before a model can be approved. The timezone is a traceability input here; no temporal candidate calculation is currently executable.
+
+## Deferred inventory
+
+Temporal and velocity candidates need approved windows and coverage; behavior change needs two certified comparison windows. Ratio needs an approved zero-denominator policy. Cross-border classification needs verified jurisdiction fields. Customer age and KYC need authorized versioned context. AML and graph candidates need complete linkage, graph snapshots, approved definitions and operational review. The registry marks these `PROPOSED` or `BLOCKED`, never `IMPLEMENTED`.

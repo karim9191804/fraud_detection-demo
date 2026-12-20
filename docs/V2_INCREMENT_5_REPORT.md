@@ -1,0 +1,11 @@
+# Increment 5 acceptance report
+
+Status: implementation prepared for independent review. This tracked document intentionally does not embed its own commit SHA; the final review ZIP records the CI-tested revision.
+
+The existing 24 FeatureSet-v1 definitions remain unchanged. A separate schema-2 synthetic posting adapter and seven deterministic candidate features were added. The adapter is configuration-driven and rejects unmapped source fields, invalid values and unsupported mappings with structured issues. It returns lifecycle status separately because bank-grade history requires a fully versioned observation. No real Swiss bank mappings have been configured.
+
+The candidate feature engine uses one as-of calculation path for replay and online simulation. It requires tenant/account/feed-certified 30-day history, selected posted observations, a verified feature timezone configuration and same-currency monetary cohorts. A linked internal transfer contributes one balance impact per account. Missing coverage and counterparties remain explicit. The candidate registry has 27 features across 12 categories: 7 implemented primitives, 6 proposed and 14 blocked. AML and graph documents are specifications only, with no thresholds, model training, embeddings or production scoring.
+
+The data requirements, field mapping, Cold Start profiles, dataset compatibility template and bank questionnaire identify the prerequisites for bank onboarding and later Increment 6 assessment. Source certifications remain assertions, not independent proof. Mutable customer, payment and geographic context requires approved versioned extensions. The original audit directories were not present at their previously supplied Desktop paths in this environment; the versioned repository contracts, architecture, dictionaries, compatibility matrices and prior acceptance reports were available for review.
+
+Local validation: 250 V2 tests passed (245 preserved plus five focused Increment 5 tests); Ruff, compilation and `pip check` passed. The FastAPI smoke test confirmed `/health` 200 and `/ready` 503. One upstream Starlette/AnyIO deprecation warning remains. Final GitHub CI status is recorded in the review ZIP after validation. No production bank profile, Kaggle dataset, new dependency, model or deployment is introduced. Do not merge without owner approval.

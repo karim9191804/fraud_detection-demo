@@ -26,6 +26,10 @@ class VersionedHistoricalStore:
     def coverage_history(self) -> CoverageHistoryStore | None:
         return self._coverage_history
 
+    @property
+    def coverage_source_feed(self) -> str | None:
+        return self._coverage_source_feed
+
     def __init__(
         self, coverage_history: CoverageHistoryStore | None = None,
         coverage_source_feed: str | None = None,
