@@ -1,0 +1,24 @@
+{
+  "access_status": "FILES_VERIFIED",
+  "compatible_feature_set": null,
+  "contract": "RESTRICTED",
+  "dataset_id": "paysim-v2",
+  "evaluation_protocol": "RELATIVE_STEP_ONLY",
+  "file_sha256": {
+    "PS_20174392719_1491204439457_log.csv": "16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b"
+  },
+  "kaggle_ref": "ealaxi/paysim1",
+  "kaggle_version": 2,
+  "license_name": "CC BY-SA 4.0",
+  "license_review": "PENDING",
+  "limitations": [
+    "743 measured relative step bins (1-743); no absolute date or trusted availability",
+    "Local currency only; per-row ISO currency absent",
+    "RESTRICTED_TIME_AND_CURRENCY"
+  ],
+  "manifest_version": "1",
+  "mapping_config_id": "d14ea80acfa8b5ac9284b8e60d6b8e46529842844d6fba110e9c3bd5487ca60b",
+  "mapping_version": "1",
+  "original_source_url": "https://github.com/EdgarLopezPhD/PaySim",
+  "target_definition": "Synthetic isFraud; isFlaggedFraud is a separate rule signal"
+}

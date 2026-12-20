@@ -1,0 +1,134 @@
+{
+  "currency_counts": {
+    "Australian Dollar": 275280,
+    "Bitcoin": 294217,
+    "Brazil Real": 142247,
+    "Canadian Dollar": 281399,
+    "Euro": 2340314,
+    "Mexican Peso": 221189,
+    "Ruble": 312539,
+    "Rupee": 382267,
+    "Saudi Riyal": 178985,
+    "Shekel": 387172,
+    "Swiss Franc": 472744,
+    "UK Pound": 361993,
+    "US Dollar": 3774513,
+    "Yen": 311528,
+    "Yuan": 420303
+  },
+  "dataset_id": "ibm-aml-hi-small-v8",
+  "duplicate_identical_rows": 9,
+  "file_bytes": 475664283,
+  "file_name": "HI-Small_Trans.csv",
+  "file_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+  "header": [
+    "Timestamp",
+    "From Bank",
+    "Account",
+    "To Bank",
+    "Account",
+    "Amount Received",
+    "Receiving Currency",
+    "Amount Paid",
+    "Payment Currency",
+    "Payment Format",
+    "Is Laundering"
+  ],
+  "header_status": "MATCHED_EXACT_BYTES",
+  "invalid_amount_rows": 0,
+  "invalid_label_rows": 0,
+  "invalid_time_rows": 0,
+  "kind_counts": {
+    "ACH": 600797,
+    "Bitcoin": 146091,
+    "Cash": 490891,
+    "Cheque": 1864331,
+    "Credit Card": 1323324,
+    "Reinvestment": 481056,
+    "Wire": 171855
+  },
+  "label_counts": {
+    "0": 5073168,
+    "1": 5177
+  },
+  "null_counts_by_position": {},
+  "rows": 5078345,
+  "source_order_decreases": 2418736,
+  "source_sample_disclosure": "NONE_AGGREGATES_ONLY",
+  "time_bins": {
+    "2022-09-01": [
+      1114921,
+      322
+    ],
+    "2022-09-02": [
+      754449,
+      408
+    ],
+    "2022-09-03": [
+      207382,
+      391
+    ],
+    "2022-09-04": [
+      207430,
+      407
+    ],
+    "2022-09-05": [
+      482650,
+      471
+    ],
+    "2022-09-06": [
+      482089,
+      531
+    ],
+    "2022-09-07": [
+      482751,
+      497
+    ],
+    "2022-09-08": [
+      482773,
+      539
+    ],
+    "2022-09-09": [
+      654467,
+      514
+    ],
+    "2022-09-10": [
+      208325,
+      442
+    ],
+    "2022-09-11": [
+      396,
+      232
+    ],
+    "2022-09-12": [
+      281,
+      170
+    ],
+    "2022-09-13": [
+      184,
+      106
+    ],
+    "2022-09-14": [
+      121,
+      70
+    ],
+    "2022-09-15": [
+      46,
+      28
+    ],
+    "2022-09-16": [
+      46,
+      26
+    ],
+    "2022-09-17": [
+      23,
+      15
+    ],
+    "2022-09-18": [
+      11,
+      8
+    ]
+  },
+  "time_max": "2022-09-18T16:18:00",
+  "time_min": "2022-09-01T00:00:00"
+}

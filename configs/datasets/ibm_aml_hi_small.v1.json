@@ -1,0 +1,13 @@
+{
+  "mapping_version": "1",
+  "dataset_id": "ibm-aml-hi-small-v8",
+  "contract": "RESTRICTED",
+  "row_grain": "synthetic_economic_transfer",
+  "declared_fields": ["Timestamp", "From Bank", "Account", "To Bank", "Account", "Amount Received", "Receiving Currency", "Amount Paid", "Payment Currency", "Payment Format", "Is Laundering"],
+  "time_policy": "source_timezone_and_trusted_availability_unverified",
+  "currency_policy": "preserve_paid_and_received_currency_separately",
+  "identity_policy": "no_declared_publisher_transaction_id_use_measured_file_and_row_provenance",
+  "posting_policy": "derived_account_impacts_must_be_marked_not_independently_observed",
+  "target": "synthetic_laundering_pattern_not_confirmed_real_aml",
+  "status": "SPECIFICATION_ONLY_NO_RAW_FILE_VALIDATION"
+}

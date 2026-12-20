@@ -1,0 +1,15 @@
+# Dataset-to-banking-contract mapping v1
+
+Versioned specifications are in `configs/datasets/*.v1.json`; their byte SHA-256 is recorded in selected manifests. The ULB and IBM CSV headers were inspected exactly by the streaming profiler. PaySim and Elliptic mapping specifications remain unverified against raw bytes.
+
+| Dataset | Contract decision | Source-to-contract semantics | Missing blockers |
+| --- | --- | --- | --- |
+| PaySim v2 | Restricted PaySim observation; executable adapter | `step` stays relative; `amount` remains exact positive Decimal text; `nameOrig` and `nameDest` are source identities; `isFraud` is separated from the feature payload; file hash plus CSV row number is a **local row locator**, not a publisher transaction ID. | No absolute event time, per-row currency, trusted ingestion, lifecycle revision, certified coverage or proven account posting. Cannot instantiate `BankingPostingV2`. |
+| IBM AML HI-Small v8 | Restricted economic-transfer specification | Sender/receiver bank+account pairs; `Amount Paid`/`Payment Currency` and `Amount Received`/`Receiving Currency` stay separate; `Is Laundering` remains a synthetic pattern target. The two `Account` header positions were verified in measured CSV bytes. | No source event ID, trusted availability, status history, time-zone certification or bank posting observations. Derived debit/credit impacts would be marked **derived**, never independently observed, and never mixed with the original transfer row in one aggregate. |
+| ULB v3 | Restricted anonymous-card specification | `Time` relative seconds, `Amount`, `Class`, `V1`–`V28`; no invented account or currency. | No account identity, absolute timestamp, posting direction or label availability. |
+| Elliptic v1 | Restricted Bitcoin transaction-graph specification | Transaction nodes and directed payment-flow edges remain distinct from bank accounts and postings. Unknown class remains unlabeled. | No bank accounts, ISO posting currency, availability/certified graph coverage or production label timeline. |
+| IEEE-CIS | Restricted only; no adapter | Relative `TransactionDT`, `TransactionID`, `TransactionAmt`, two-table identity join. | Competition access, identity gaps, absolute dates, bank posting semantics. |
+| BAF | Neither banking transaction contract | Account-opening application rows have a different target and grain. | No economic transfers or account posting history. |
+| AMLSim mirror | Neither until verified | The original simulator is not evidence of the third-party mirror's exact schema/license. | Mirror lineage and fields unverified. |
+
+Canonical v1 needs a trusted UTC event instant, tenant-scoped observed transaction identity, exact currency/amount and source account. Schema-2 additionally needs an **observed** impacted-account posting, signed direction and availability. No selected raw public dataset currently meets the full certified banking contract without external provenance. The synthetic adapter and tests only demonstrate conservative parsing behavior.

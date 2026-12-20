@@ -10,11 +10,13 @@ from importlib.metadata import PackageNotFoundError, version
 from fraudguard.contracts.evaluation import EvaluationSample
 from fraudguard.contracts.feature import FeatureExecutionConfigV2
 from fraudguard.contracts.label_history import LabelHistoryStore
+from fraudguard.contracts.transaction_v2 import BankingPostingV2
 from fraudguard.evaluation.cold_start import assign_cohorts, summarize_cohorts
 from fraudguard.evaluation.config import TemporalEvaluationConfig
 from fraudguard.evaluation.manifests import EvaluationManifest, ExclusionRecord, FoldManifest
 from fraudguard.feature_store.coverage_v2 import CoverageHistoryStore
 from fraudguard.feature_store.versioned import VersionedHistoricalStore
+from fraudguard.features.banking_v2 import BankingFeatureResult
 
 
 def _environment(samples: tuple[EvaluationSample, ...]) -> tuple[tuple[str, str], ...]:
@@ -112,6 +114,11 @@ class TemporalSplitter:
                     raise ValueError("Transaction observation identity mismatch")
             if tx.schema_version != config.dataset_schema_version:
                 raise ValueError("Dataset schema version mismatch")
+            if isinstance(tx, BankingPostingV2):
+                if (not isinstance(features, BankingFeatureResult)
+                    or features.source_binding_id != config.source_binding_id
+                    or features.source_feed != config.source_feed):
+                    raise ValueError("Schema-2 source binding or feature provenance mismatch")
             if features.manifest_compatibility_key != (
                 config.feature_set_id, config.feature_set_version,
                 config.feature_execution_config_id,
@@ -255,6 +262,7 @@ class TemporalSplitter:
             dataset_provenance=config.dataset_provenance,
             feature_set_id=config.feature_set_id, feature_set_version=config.feature_set_version,
             feature_execution_config_id=config.feature_execution_config_id,
+            source_binding_id=config.source_binding_id, source_feed=config.source_feed,
             evaluation_config_id=config.identity, target_definition=config.target_definition,
             label_policy=config.label_policy,
             transaction_observation_protocol_version=(

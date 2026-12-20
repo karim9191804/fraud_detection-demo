@@ -1,15 +1,14 @@
-# V2 roadmap status
+# FraudGuard V2 roadmap status
 
 | Increment | Scope | Status |
 | --- | --- | --- |
-| 1 | Modular foundation and CI | Merged |
-| 2 | Canonical Swiss banking transaction contract | Merged |
-| 3 | Point-in-time reference feature engineering | Merged |
-| 4 | Temporal validation and Cold Start evaluation framework | Merged |
-| 4B | Banking contract and temporal data hardening | Submitted for independent review; unmerged |
-| 5 and later | Dataset selection, source certification, model experiments, GNN and production capabilities | Not authorized or started |
+| 1 | Modular foundation and CI | Merged into `v2/swiss-banking` |
+| 2 | Canonical transaction contract | Merged |
+| 3 | Point-in-time reference features | Merged |
+| 4 | Temporal validation and Cold Start | Merged |
+| 4B | Banking posting and temporal data hardening | Merged |
+| 5 | Swiss banking candidate feature mapping | Merged |
+| 6 | Public Kaggle dataset selection, restricted mappings and synthetic schema-2 evaluation | Feature branch; independent review pending |
+| 7 | Model training experiments | Not authorized or started |
 
-Before real training, obtain an approved dataset and establish target provenance, bank-certified status and label observations, as-known-at coverage, runtime IANA timezone database provenance, an approved bidirectional FeatureSet and a frozen evaluation snapshot. Increment 4B supplies reference interfaces and synthetic tests; it does not assert that these bank-specific source gates have been met.
-# Increment 5 candidate specification
-
-Increment 5 introduces a synthetic schema-2 mapping profile, seven bank-neutral posting features and specifications for deferred AML, graph, customer context and dataset assessment. It does not approve a production model manifest or select a Kaggle dataset. The integration branch remains the review target; Increment 6 requires separate owner approval.
+Increment 6 does not certify any public dataset as bank-grade training data. Before real training, obtain approved dataset rights and file fingerprints, verify row grain and target meaning, confirm event and trusted availability timelines, establish labels-as-of and certified history, assess per-fold class support, and approve FeatureSet/source binding with a frozen evaluation snapshot. Swiss bank production use requires separate representativeness and source certification. No model or GNN is trained here.

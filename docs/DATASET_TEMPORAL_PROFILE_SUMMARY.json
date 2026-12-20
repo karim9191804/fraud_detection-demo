@@ -1,0 +1,314 @@
+{
+  "ibm-aml-hi-small-v8": {
+    "bank_grade_as_of_eligibility": "UNVERIFIED_NO_LABEL_AVAILABILITY_OR_FEED_COVERAGE",
+    "bin_count": 18,
+    "dataset_id": "ibm-aml-hi-small-v8",
+    "five_fold_class_support": "OBSERVED",
+    "folds": [
+      {
+        "number": 1,
+        "train": {
+          "first_bin": "2022-09-01",
+          "last_bin": "2022-09-06",
+          "negative": 3246391,
+          "positive": 2530,
+          "rows": 3248921
+        },
+        "validation": {
+          "first_bin": "2022-09-07",
+          "last_bin": "2022-09-08",
+          "negative": 964488,
+          "positive": 1036,
+          "rows": 965524
+        }
+      },
+      {
+        "number": 2,
+        "train": {
+          "first_bin": "2022-09-01",
+          "last_bin": "2022-09-08",
+          "negative": 4210879,
+          "positive": 3566,
+          "rows": 4214445
+        },
+        "validation": {
+          "first_bin": "2022-09-09",
+          "last_bin": "2022-09-10",
+          "negative": 861836,
+          "positive": 956,
+          "rows": 862792
+        }
+      },
+      {
+        "number": 3,
+        "train": {
+          "first_bin": "2022-09-01",
+          "last_bin": "2022-09-10",
+          "negative": 5072715,
+          "positive": 4522,
+          "rows": 5077237
+        },
+        "validation": {
+          "first_bin": "2022-09-11",
+          "last_bin": "2022-09-12",
+          "negative": 275,
+          "positive": 402,
+          "rows": 677
+        }
+      },
+      {
+        "number": 4,
+        "train": {
+          "first_bin": "2022-09-01",
+          "last_bin": "2022-09-12",
+          "negative": 5072990,
+          "positive": 4924,
+          "rows": 5077914
+        },
+        "validation": {
+          "first_bin": "2022-09-13",
+          "last_bin": "2022-09-14",
+          "negative": 129,
+          "positive": 176,
+          "rows": 305
+        }
+      },
+      {
+        "number": 5,
+        "train": {
+          "first_bin": "2022-09-01",
+          "last_bin": "2022-09-14",
+          "negative": 5073119,
+          "positive": 5100,
+          "rows": 5078219
+        },
+        "validation": {
+          "first_bin": "2022-09-15",
+          "last_bin": "2022-09-16",
+          "negative": 38,
+          "positive": 54,
+          "rows": 92
+        }
+      }
+    ],
+    "holdout": {
+      "first_bin": "2022-09-17",
+      "last_bin": "2022-09-18",
+      "negative": 11,
+      "positive": 23,
+      "rows": 34
+    },
+    "input_order_policy": "SORT_MEASURED_TIME_BINS_WITHOUT_MOVING_ROWS_BETWEEN_BINS",
+    "policy": "expanding_5_equal_bin_validations_final_bin_holdout",
+    "source_file_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+    "source_order_decreases": 2418736
+  },
+  "paysim-v2": {
+    "bank_grade_as_of_eligibility": "UNVERIFIED_NO_LABEL_AVAILABILITY_OR_FEED_COVERAGE",
+    "bin_count": 743,
+    "dataset_id": "paysim-v2",
+    "five_fold_class_support": "OBSERVED",
+    "folds": [
+      {
+        "number": 1,
+        "train": {
+          "first_bin": "1",
+          "last_bin": "107",
+          "negative": 1058326,
+          "positive": 1282,
+          "rows": 1059608
+        },
+        "validation": {
+          "first_bin": "108",
+          "last_bin": "213",
+          "negative": 1714150,
+          "positive": 1127,
+          "rows": 1715277
+        }
+      },
+      {
+        "number": 2,
+        "train": {
+          "first_bin": "1",
+          "last_bin": "213",
+          "negative": 2772476,
+          "positive": 2409,
+          "rows": 2774885
+        },
+        "validation": {
+          "first_bin": "214",
+          "last_bin": "319",
+          "negative": 1612703,
+          "positive": 1186,
+          "rows": 1613889
+        }
+      },
+      {
+        "number": 3,
+        "train": {
+          "first_bin": "1",
+          "last_bin": "319",
+          "negative": 4385179,
+          "positive": 3595,
+          "rows": 4388774
+        },
+        "validation": {
+          "first_bin": "320",
+          "last_bin": "425",
+          "negative": 1606425,
+          "positive": 1218,
+          "rows": 1607643
+        }
+      },
+      {
+        "number": 4,
+        "train": {
+          "first_bin": "1",
+          "last_bin": "425",
+          "negative": 5991604,
+          "positive": 4813,
+          "rows": 5996417
+        },
+        "validation": {
+          "first_bin": "426",
+          "last_bin": "531",
+          "negative": 120656,
+          "positive": 1092,
+          "rows": 121748
+        }
+      },
+      {
+        "number": 5,
+        "train": {
+          "first_bin": "1",
+          "last_bin": "531",
+          "negative": 6112260,
+          "positive": 5905,
+          "rows": 6118165
+        },
+        "validation": {
+          "first_bin": "532",
+          "last_bin": "637",
+          "negative": 157311,
+          "positive": 1122,
+          "rows": 158433
+        }
+      }
+    ],
+    "holdout": {
+      "first_bin": "638",
+      "last_bin": "743",
+      "negative": 84836,
+      "positive": 1186,
+      "rows": 86022
+    },
+    "input_order_policy": "SORT_MEASURED_TIME_BINS_WITHOUT_MOVING_ROWS_BETWEEN_BINS",
+    "policy": "expanding_5_equal_bin_validations_final_bin_holdout",
+    "source_file_sha256": "16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b",
+    "source_order_decreases": 0
+  },
+  "ulb-creditcard-v3": {
+    "bank_grade_as_of_eligibility": "UNVERIFIED_NO_LABEL_AVAILABILITY_OR_FEED_COVERAGE",
+    "bin_count": 48,
+    "dataset_id": "ulb-creditcard-v3",
+    "five_fold_class_support": "OBSERVED",
+    "folds": [
+      {
+        "number": 1,
+        "train": {
+          "first_bin": "0",
+          "last_bin": "11",
+          "negative": 47255,
+          "positive": 146,
+          "rows": 47401
+        },
+        "validation": {
+          "first_bin": "12",
+          "last_bin": "17",
+          "negative": 46779,
+          "positive": 71,
+          "rows": 46850
+        }
+      },
+      {
+        "number": 2,
+        "train": {
+          "first_bin": "0",
+          "last_bin": "17",
+          "negative": 94034,
+          "positive": 217,
+          "rows": 94251
+        },
+        "validation": {
+          "first_bin": "18",
+          "last_bin": "23",
+          "negative": 50471,
+          "positive": 64,
+          "rows": 50535
+        }
+      },
+      {
+        "number": 3,
+        "train": {
+          "first_bin": "0",
+          "last_bin": "23",
+          "negative": 144505,
+          "positive": 281,
+          "rows": 144786
+        },
+        "validation": {
+          "first_bin": "24",
+          "last_bin": "29",
+          "negative": 11525,
+          "positive": 69,
+          "rows": 11594
+        }
+      },
+      {
+        "number": 4,
+        "train": {
+          "first_bin": "0",
+          "last_bin": "29",
+          "negative": 156030,
+          "positive": 350,
+          "rows": 156380
+        },
+        "validation": {
+          "first_bin": "30",
+          "last_bin": "35",
+          "negative": 35824,
+          "positive": 27,
+          "rows": 35851
+        }
+      },
+      {
+        "number": 5,
+        "train": {
+          "first_bin": "0",
+          "last_bin": "35",
+          "negative": 191854,
+          "positive": 377,
+          "rows": 192231
+        },
+        "validation": {
+          "first_bin": "36",
+          "last_bin": "41",
+          "negative": 49522,
+          "positive": 63,
+          "rows": 49585
+        }
+      }
+    ],
+    "holdout": {
+      "first_bin": "42",
+      "last_bin": "47",
+      "negative": 42939,
+      "positive": 52,
+      "rows": 42991
+    },
+    "input_order_policy": "SORT_MEASURED_TIME_BINS_WITHOUT_MOVING_ROWS_BETWEEN_BINS",
+    "policy": "expanding_5_equal_bin_validations_final_bin_holdout",
+    "source_file_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+    "source_order_decreases": 0
+  }
+}
