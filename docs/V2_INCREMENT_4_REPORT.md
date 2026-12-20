@@ -1,0 +1,11 @@
+# Increment 4 acceptance report
+
+Status: implementation and local synthetic validation complete; PR and CI evidence are recorded in the owner handoff after GitHub checks. This tracked report intentionally omits its own commit SHA to avoid a recursive revision mismatch.
+
+The V2 evaluation package adds a versioned label and sample contract, deterministic expanding/rolling UTC splitter, frozen out-of-time holdout, tenant-scoped duplicate and compatibility guards, overlapping Cold Start cohorts, optional entity-disjoint view, graph snapshot/inductive guards, binary metrics, and model-family interface. The configuration and sorted manifest carry source identity/fingerprint, schema, FeatureSet/execution identity, label policy, boundaries, assignments, cohort definitions/counts/overlaps, seed and environment. The default is five folds; impossible configurations fail. One JSON example and seven protocol documents cover methodology, formulas, assumptions and source gates.
+
+Local synthetic validation at report preparation: 208 V2 tests passed (188 pre-existing plus 20 new), one upstream Starlette/AnyIO deprecation warning; Ruff passed; Python compilation passed; `pip check` reported no broken requirements. FastAPI foundation tests assert `/health` 200 and `/ready` 503. No dependencies were added. The V2 workflow includes `tests/v2_evaluation`; the historical V1 workflow is unchanged.
+
+Remaining limitations: no approved real dataset, source-certified historical coverage, versioned mutable status/label corrections, proven runtime IANA timezone database source, model fitting, graph builder, GNN, or validated scoring route. Outgoing-only transactions cannot support complete incoming-flow/reciprocal graph measures. The graph contracts validate supplied snapshots but cannot certify an external graph pipeline. The in-memory reference store has no production durability. Version pins lack artifact hashes. Basic tracked-path and changed-file checks do not constitute a comprehensive security audit.
+
+Acceptance requires owner review of the PR, all required checks on its exact head commit, and independent confirmation of source-data prerequisites before any future model work. Do not merge or start Increment 5 without explicit owner authorization.

@@ -1,0 +1,7 @@
+# Evaluation label availability protocol (v1)
+
+`EvaluationLabel` is separate from `CanonicalTransaction`. It carries tenant-scoped transaction identity, target definition, UNKNOWN/PENDING/CONFIRMED state, optional Boolean value, state observation time, confirmation availability time, optional outcome window, and dataset provenance. A confirmed outcome requires a value and availability time no earlier than observation. Unknown and pending states cannot carry a value; they are never converted to legitimate (negative) cases.
+
+Training eligibility is `CONFIRMED` and `available_at <= fold train cutoff`. A transaction whose eventual outcome matures later is excluded from that fold's training and recorded under unavailable-label indices. Retrospective validation metrics use only labels confirmed by the chosen `as_of`, report support and excluded count, and must disclose class prevalence. The validation label must never be appended to features or used to fit a transform before its availability. Final holdout outcomes may be examined only after model selection is frozen.
+
+Target definitions and source provenance must match the evaluation config. The outcome window is descriptive in v1; the framework cannot infer whether a dataset truly observes all late fraud outcomes. Mutable transaction status needs versioned, as-known-at observations to support historical replay. A current status field alone can leak later information. Source label corrections likewise require versioned observation history for faithful backtesting.

@@ -1,0 +1,21 @@
+{
+  "protocol_version": "1",
+  "dataset_id": "replace-with-snapshot-id",
+  "dataset_provenance": "replace-with-source-and-extraction-revision",
+  "dataset_schema_version": "1",
+  "feature_set_id": "banking-reference",
+  "feature_set_version": "1",
+  "feature_execution_config_id": "d73b37c561b7a3c06f06dad4d2b9ac35c3fcbd39c7729b005a8757583effbb5c",
+  "target_definition": "replace-with-confirmed-target-definition",
+  "mode": "expanding",
+  "folds": 5,
+  "min_train_seconds": 2592000,
+  "validation_seconds": 604800,
+  "gap_seconds": 0,
+  "purge_seconds": 0,
+  "embargo_seconds": 0,
+  "holdout_start_utc": "2027-01-01T00:00:00Z",
+  "holdout_end_utc": "2027-02-01T00:00:00Z",
+  "random_seed": 0,
+  "label_policy": "confirmed_available_by_train_cutoff"
+}
