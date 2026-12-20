@@ -2,6 +2,8 @@
 
 This is a bank-neutral requirements inventory, not a confirmed institution schema. `SWISS_BANKING_FIELD_MAPPING.csv` classifies each proposed field by current contract support, extension need, optionality, bank confirmation and availability. No source column name in the synthetic profile is a production mapping.
 
+The Phase 1A and 1B audit inventories were checked against this candidate list. They explicitly mark all Swiss bank fields as proposed and unconfirmed; their legacy feature catalogs mix public placeholders, local model columns and simulation dimensions. None is accepted here as a confirmed bank input or model feature.
+
 ## Transaction feed and lifecycle
 
 Minimum candidate posting inputs are tenant-scoped transaction identity, impacted account, signed exact amount, original currency, direction, transaction type and event time. The adapter supplies a trusted ingestion time. Economic-transfer ID, counterparty, transfer scope, original posting reference, source event ID and source availability are optional until a source contract validates them. A separate immutable `TransactionObservation` must carry status, observation time, effective time, trusted ingestion, availability, source and revision. A current status column alone cannot reconstruct historical decisions. Refunds and reversals require an original posting reference. Linked internal transfers require bank-approved reciprocal leg semantics.
