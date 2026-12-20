@@ -9,6 +9,10 @@ Status: IMPLEMENTED in Increment 1 unless stated otherwise.
 5. **CI separation.** V2 has its own workflow and test directory. It runs on current and nested `feature/` branches and PRs into `v2/swiss-banking`. The historical public V1 CI remains present for comparison and regression coverage. The V2 CI prohibited-path check examines tracked filenames only; it is not a complete secret scan or security audit.
 6. **Future boundaries.** Bank adapters, point-in-time features, fraud and AML models, graph intelligence, policies, audit persistence, security controls, RAG, and event streaming are PROPOSED only. Each requires a separate increment and validation.
 
+## Increment 4 evaluation boundary
+
+The implemented V2 path now includes `contracts/evaluation.py` and `evaluation/` for separate outcome labels, fixed UTC forward folds, a frozen out-of-time holdout, overlapping Cold Start cohorts, binary metric contracts and graph snapshot guards. It consumes Increment 3 `FeatureResult` objects and verifies the FeatureSet plus execution configuration identity. This is an offline evaluation protocol; it does not load V1 weights, fit models or change the scoring API. Source-certified coverage, historical mutable status observations, timezone database provenance and real dataset validation remain required before model training. See the seven Increment 4 protocol documents and `V2_ROADMAP.md`.
+
 The desired future flow is bank API to validation, adapter, event processing, features, distinct fraud and AML detectors, graph intelligence, fusion, policy, explanation, response, audit, and expert feedback. This is an architectural target, not an implemented pipeline.
 
 All 27 Phase 1A and Phase 1B audit deliverables were reviewed read-only from `C:/Users/MSI/Desktop/fraudguard_audits/`. The old 114-dimensional fusion contract has only 11 directly calculated inference features, five conditional frequency features, and 98 fallback values. The Phase 1B audit confirms that the 393D, 45D, 13D, 11D, and 377D contracts refer to separate paths. Historical evaluation and public artifacts are not independently validated for V2 use.
