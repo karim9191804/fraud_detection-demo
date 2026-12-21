@@ -1,0 +1,24 @@
+{
+  "access_status": "FILES_VERIFIED",
+  "compatible_feature_set": null,
+  "contract": "RESTRICTED",
+  "dataset_id": "ibm-aml-hi-small-v8",
+  "evaluation_protocol": "RETROSPECTIVE_ONLY",
+  "file_sha256": {
+    "HI-Small_Trans.csv": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040"
+  },
+  "kaggle_ref": "ealtman2019/ibm-transactions-for-anti-money-laundering-aml",
+  "kaggle_version": 8,
+  "license_name": "CDLA-Sharing-1.0",
+  "license_review": "PENDING",
+  "limitations": [
+    "Minute timestamp; timezone and decision availability unverified",
+    "Paid and received currencies separate; no verified FX or posting reconciliation",
+    "LICENSE_AND_FILES_REVIEW"
+  ],
+  "manifest_version": "1",
+  "mapping_config_id": "af8569f8f0ae2534f1dd7cd94bb8ca0ecb5204748a68082b6b1f92a9d2123602",
+  "mapping_version": "1",
+  "original_source_url": "https://github.com/IBM-Labs/AML-Data",
+  "target_definition": "Synthetic laundering pattern flag; not real confirmed AML"
+}

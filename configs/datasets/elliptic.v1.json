@@ -1,0 +1,13 @@
+{
+  "mapping_version": "1",
+  "dataset_id": "elliptic-bitcoin-v1",
+  "contract": "RESTRICTED",
+  "row_grain": "bitcoin_transaction_node_and_directed_flow_edges",
+  "declared_fields": ["transaction_id", "time_step", "166_node_features", "edge_source", "edge_target", "class"],
+  "time_policy": "relative_time_step_only_availability_unverified",
+  "currency_policy": "banking_currency_semantics_unavailable",
+  "identity_policy": "transaction_node_ids_not_bank_account_ids",
+  "posting_policy": "not_supported",
+  "target": "licit_illicit_unknown_transaction_class",
+  "status": "SPECIFICATION_ONLY_NO_RAW_FILE_VALIDATION"
+}

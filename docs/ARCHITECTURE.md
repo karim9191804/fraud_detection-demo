@@ -134,3 +134,6 @@ while producing scores that carry no predictive meaning.
 # Increment 5 candidate feature mapping
 
 The schema-2 synthetic posting adapter and `BidirectionalFeatureEngine` are separate from the existing v1 adapter and 24-feature engine. Source configuration and result execution configuration have independent identities. The new candidate features require source-certified account history and selected posted observations as-of the decision; monetary totals stay in one currency. `FEATURESET_V2_SPECIFICATION.md` records conceptual dependencies and blocked uses. The bank-specific `SwissBankAdapter` remains unconfigured.
+# Increment 6 dataset boundary
+
+Public Kaggle dataset manifests live in `configs/datasets/manifests/`. They record metadata and mapping-file identity; measured PaySim, ULB and IBM file hashes are explicit. The restricted PaySim parser deliberately retains relative time and unknown currency. Schema-2 evaluation accepts synthetic `BankingPostingV2` plus `BankingFeatureResult` only with an explicit matching source binding and feed; the temporal splitter and Cold Start cohorts preserve schema-1 behavior. See `SCHEMA_V2_EVALUATION_COMPATIBILITY.md`. This is a research/evaluation contract boundary, not production scoring or bank data certification.

@@ -22,13 +22,13 @@ where = ["src"]
 include = ["fraudguard*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/v2_foundation", "tests/v2_contract", "tests/v2_features", "tests/v2_evaluation", "tests/v2_banking"]
+testpaths = ["tests/v2_foundation", "tests/v2_contract", "tests/v2_features", "tests/v2_evaluation", "tests/v2_banking", "tests/v2_mapping", "tests/v2_datasets"]
 pythonpath = ["src"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-include = ["src/fraudguard/**/*.py", "tests/v2_foundation/**/*.py", "tests/v2_contract/**/*.py", "tests/v2_features/**/*.py", "tests/v2_evaluation/**/*.py", "tests/v2_banking/**/*.py"]
+include = ["src/fraudguard/**/*.py", "tests/v2_foundation/**/*.py", "tests/v2_contract/**/*.py", "tests/v2_features/**/*.py", "tests/v2_evaluation/**/*.py", "tests/v2_banking/**/*.py", "tests/v2_mapping/**/*.py", "tests/v2_datasets/**/*.py", "scripts/build_increment6_artifacts.py", "scripts/profile_increment6_data.py", "scripts/analyze_increment6_temporal.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

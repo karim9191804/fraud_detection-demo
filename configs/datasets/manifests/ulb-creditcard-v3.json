@@ -1,0 +1,24 @@
+{
+  "access_status": "FILES_VERIFIED",
+  "compatible_feature_set": null,
+  "contract": "RESTRICTED",
+  "dataset_id": "ulb-creditcard-v3",
+  "evaluation_protocol": "RELATIVE_SECONDS_ONLY",
+  "file_sha256": {
+    "creditcard.csv": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+  },
+  "kaggle_ref": "mlg-ulb/creditcardfraud",
+  "kaggle_version": 3,
+  "license_name": "ODbL plus Database Contents License",
+  "license_review": "PENDING",
+  "limitations": [
+    "Seconds since first sample; no absolute date or availability",
+    "Per-row currency absent",
+    "RESTRICTED_TIME_IDENTITY_CURRENCY"
+  ],
+  "manifest_version": "1",
+  "mapping_config_id": "7aca0dc75aa8b46cc1956b1667e880e1b419f179cc48c7fe7d8f2b7e593bec21",
+  "mapping_version": "1",
+  "original_source_url": "https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud",
+  "target_definition": "Anonymized card fraud Class"
+}

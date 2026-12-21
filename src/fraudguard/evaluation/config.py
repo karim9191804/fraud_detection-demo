@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from fraudguard.evaluation.cold_start import COHORT_NAMES
+from fraudguard.evaluation.cold_start import COHORT_NAMES, COHORT_NAMES_V1
 
 
 class TemporalEvaluationConfig(BaseModel):
@@ -20,6 +20,8 @@ class TemporalEvaluationConfig(BaseModel):
     feature_set_id: str
     feature_set_version: str
     feature_execution_config_id: str
+    source_binding_id: str | None = None
+    source_feed: str | None = None
     target_definition: str
     mode: Literal["expanding", "rolling"] = "expanding"
     folds: int = Field(default=5, ge=1)
@@ -38,7 +40,7 @@ class TemporalEvaluationConfig(BaseModel):
     transaction_observation_protocol_version: Literal["1", "2"] = "1"
     label_observation_protocol_version: Literal["1", "2"] = "1"
     coverage_observation_protocol_version: Literal["1", "2"] = "1"
-    enabled_cohorts: tuple[str, ...] = COHORT_NAMES
+    enabled_cohorts: tuple[str, ...] = COHORT_NAMES_V1
 
     @field_validator("holdout_start_utc", "holdout_end_utc")
     @classmethod
@@ -49,6 +51,8 @@ class TemporalEvaluationConfig(BaseModel):
 
     @model_validator(mode="after")
     def check_config(self) -> "TemporalEvaluationConfig":
+        if self.dataset_schema_version == "2" and self.enabled_cohorts == COHORT_NAMES_V1:
+            object.__setattr__(self, "enabled_cohorts", COHORT_NAMES)
         if self.holdout_start_utc >= self.holdout_end_utc:
             raise ValueError("Invalid final holdout interval")
         if self.mode == "rolling" and (
@@ -67,6 +71,17 @@ class TemporalEvaluationConfig(BaseModel):
             character not in "0123456789abcdef" for character in self.feature_execution_config_id
         ):
             raise ValueError("Invalid feature execution configuration identity")
+        if self.dataset_schema_version == "2":
+            if self.protocol_version != "2" or self.source_feed is None:
+                raise ValueError("Schema-2 evaluation requires protocol 2 and a source feed")
+            if not self.source_feed or self.source_feed != self.source_feed.strip():
+                raise ValueError("Invalid source feed")
+            if self.source_binding_id is None or len(self.source_binding_id) != 64 or any(
+                character not in "0123456789abcdef" for character in self.source_binding_id
+            ):
+                raise ValueError("Schema-2 evaluation requires a source binding identity")
+        elif self.source_binding_id is not None or self.source_feed is not None:
+            raise ValueError("Source binding only applies to schema-2 evaluation")
         if (not self.enabled_cohorts or len(set(self.enabled_cohorts)) != len(self.enabled_cohorts)
             or any(name not in COHORT_NAMES for name in self.enabled_cohorts)):
             raise ValueError("Enabled cohorts must be unique recognized definitions")
@@ -88,5 +103,8 @@ class TemporalEvaluationConfig(BaseModel):
                 "coverage_observation_protocol_version",
             ):
                 payload.pop(field)
+        if self.dataset_schema_version != "2":
+            payload.pop("source_binding_id")
+            payload.pop("source_feed")
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

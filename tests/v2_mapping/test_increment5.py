@@ -23,7 +23,7 @@ from fraudguard.feature_store.coverage_v2 import (
 )
 from fraudguard.feature_store.versioned import VersionedHistoricalStore
 from fraudguard.features.availability_v2 import InputProfile, candidate_input_profiles
-from fraudguard.features.banking_v2 import BidirectionalFeatureEngine, FEATURE_IDS
+from fraudguard.features.banking_v2 import FEATURE_IDS, BidirectionalFeatureEngine
 from fraudguard.features.registry import REFERENCE_REGISTRY
 from fraudguard.features.source_binding import SourceFeedBinding
 

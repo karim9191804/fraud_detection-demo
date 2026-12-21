@@ -1,0 +1,22 @@
+{
+  "access_status": "METADATA_ONLY",
+  "compatible_feature_set": null,
+  "contract": "RESTRICTED",
+  "dataset_id": "elliptic-bitcoin-v1",
+  "evaluation_protocol": "RELATIVE_STEPS_ONLY",
+  "file_sha256": {},
+  "kaggle_ref": "ellipticco/elliptic-data-set",
+  "kaggle_version": 1,
+  "license_name": "CC BY-NC-ND 4.0",
+  "license_review": "PENDING",
+  "limitations": [
+    "49 ordered steps; exact event and edge availability unverified",
+    "Bitcoin network, not bank posting ISO currency",
+    "NONCOMMERCIAL_NODERIVATIVES_REVIEW"
+  ],
+  "manifest_version": "1",
+  "mapping_config_id": "ea984ea07d72aeb33f6bb43a236f81cc63e5ed6b7eb9241aa897671ea36e29ef",
+  "mapping_version": "1",
+  "original_source_url": "https://arxiv.org/abs/1908.02591",
+  "target_definition": "Illicit Bitcoin transaction class; unknown class must stay unlabeled"
+}

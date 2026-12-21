@@ -49,6 +49,8 @@ class EvaluationManifest(BaseModel):
     feature_set_id: str
     feature_set_version: str
     feature_execution_config_id: str
+    source_binding_id: str | None = None
+    source_feed: str | None = None
     evaluation_config_id: str
     target_definition: str
     label_policy: str
@@ -78,5 +80,8 @@ class EvaluationManifest(BaseModel):
                 "observation_fingerprints",
             ):
                 payload.pop(field)
+        if self.dataset_schema_version != "2":
+            payload.pop("source_binding_id")
+            payload.pop("source_feed")
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

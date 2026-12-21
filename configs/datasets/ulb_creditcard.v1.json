@@ -1,0 +1,13 @@
+{
+  "mapping_version": "1",
+  "dataset_id": "ulb-creditcard-v3",
+  "contract": "RESTRICTED",
+  "row_grain": "anonymized_card_transaction",
+  "declared_fields": ["Time", "V1-V28", "Amount", "Class"],
+  "time_policy": "seconds_since_first_transaction_no_absolute_timestamp",
+  "currency_policy": "unverified_per_record",
+  "identity_policy": "no_declared_account_or_transaction_identifier",
+  "posting_policy": "not_supported",
+  "target": "Class",
+  "status": "SPECIFICATION_ONLY_NO_RAW_FILE_VALIDATION"
+}

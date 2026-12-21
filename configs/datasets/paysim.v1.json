@@ -1,0 +1,13 @@
+{
+  "mapping_version": "1",
+  "dataset_id": "paysim-v2",
+  "contract": "RESTRICTED",
+  "row_grain": "synthetic_mobile_money_transfer_or_payment",
+  "required_fields": ["step", "type", "amount", "nameOrig", "oldbalanceOrg", "newbalanceOrig", "nameDest", "oldbalanceDest", "newbalanceDest", "isFraud", "isFlaggedFraud"],
+  "time_policy": "relative_step_only_no_absolute_timestamp",
+  "currency_policy": "unknown_do_not_infer",
+  "identity_policy": "source_file_sha256_and_csv_row_number_no_publisher_transaction_id",
+  "posting_policy": "do_not_generate_bank_posting_legs",
+  "target": "isFraud_separate_from_features",
+  "status": "SYNTHETIC_RESTRICTED_MAPPING_ONLY"
+}

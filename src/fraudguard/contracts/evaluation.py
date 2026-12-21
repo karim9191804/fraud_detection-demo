@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from fraudguard.contracts.feature import FeatureResult
 from fraudguard.contracts.transaction import CanonicalTransaction, normalize_utc
+from fraudguard.contracts.transaction_v2 import BankingPostingV2
+from fraudguard.features.banking_v2 import BankingFeatureResult
 
 
 class LabelState(StrEnum):
@@ -58,13 +60,17 @@ class EvaluationLabel(BaseModel):
 
 @dataclass(frozen=True)
 class EvaluationSample:
-    transaction: CanonicalTransaction
+    transaction: CanonicalTransaction | BankingPostingV2
     features: FeatureResult
     label: EvaluationLabel | None = None
 
     def __post_init__(self) -> None:
         tx = self.transaction
         result = self.features
+        if not isinstance(tx, CanonicalTransaction | BankingPostingV2):
+            raise ValueError("Unsupported evaluation transaction contract")
+        if isinstance(tx, BankingPostingV2) != isinstance(result, BankingFeatureResult):
+            raise ValueError("Posting evaluation requires a banking feature result")
         if (tx.bank_namespace, tx.transaction_id) != (
             result.bank_namespace, result.transaction_id
         ):
