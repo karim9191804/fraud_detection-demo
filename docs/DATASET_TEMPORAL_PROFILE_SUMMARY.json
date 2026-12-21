@@ -3,19 +3,33 @@
     "bank_grade_as_of_eligibility": "UNVERIFIED_NO_LABEL_AVAILABILITY_OR_FEED_COVERAGE",
     "bin_count": 18,
     "dataset_id": "ibm-aml-hi-small-v8",
+    "eligible_support_policy": "VALID_TIME_LABEL_AND_AMOUNT_ONLY",
+    "excluded_reason_counts": {
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "invalid_timestamp": 0
+    },
     "five_fold_class_support": "OBSERVED",
     "folds": [
       {
         "number": 1,
         "train": {
+          "eligible_rows": 3248921,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-01",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-06",
           "negative": 3246391,
           "positive": 2530,
           "rows": 3248921
         },
         "validation": {
+          "eligible_rows": 965524,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-07",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-08",
           "negative": 964488,
           "positive": 1036,
@@ -25,14 +39,22 @@
       {
         "number": 2,
         "train": {
+          "eligible_rows": 4214445,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-01",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-08",
           "negative": 4210879,
           "positive": 3566,
           "rows": 4214445
         },
         "validation": {
+          "eligible_rows": 862792,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-09",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-10",
           "negative": 861836,
           "positive": 956,
@@ -42,14 +64,22 @@
       {
         "number": 3,
         "train": {
+          "eligible_rows": 5077237,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-01",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-10",
           "negative": 5072715,
           "positive": 4522,
           "rows": 5077237
         },
         "validation": {
+          "eligible_rows": 677,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-11",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-12",
           "negative": 275,
           "positive": 402,
@@ -59,14 +89,22 @@
       {
         "number": 4,
         "train": {
+          "eligible_rows": 5077914,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-01",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-12",
           "negative": 5072990,
           "positive": 4924,
           "rows": 5077914
         },
         "validation": {
+          "eligible_rows": 305,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-13",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-14",
           "negative": 129,
           "positive": 176,
@@ -76,14 +114,22 @@
       {
         "number": 5,
         "train": {
+          "eligible_rows": 5078219,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-01",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-14",
           "negative": 5073119,
           "positive": 5100,
           "rows": 5078219
         },
         "validation": {
+          "eligible_rows": 92,
+          "excluded_invalid_observation": 0,
           "first_bin": "2022-09-15",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "2022-09-16",
           "negative": 38,
           "positive": 54,
@@ -92,7 +138,11 @@
       }
     ],
     "holdout": {
+      "eligible_rows": 34,
+      "excluded_invalid_observation": 0,
       "first_bin": "2022-09-17",
+      "invalid_amount": 0,
+      "invalid_label": 0,
       "last_bin": "2022-09-18",
       "negative": 11,
       "positive": 23,
@@ -107,19 +157,33 @@
     "bank_grade_as_of_eligibility": "UNVERIFIED_NO_LABEL_AVAILABILITY_OR_FEED_COVERAGE",
     "bin_count": 743,
     "dataset_id": "paysim-v2",
+    "eligible_support_policy": "VALID_TIME_LABEL_AND_AMOUNT_ONLY",
+    "excluded_reason_counts": {
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "invalid_timestamp": 0
+    },
     "five_fold_class_support": "OBSERVED",
     "folds": [
       {
         "number": 1,
         "train": {
+          "eligible_rows": 1059608,
+          "excluded_invalid_observation": 0,
           "first_bin": "1",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "107",
           "negative": 1058326,
           "positive": 1282,
           "rows": 1059608
         },
         "validation": {
+          "eligible_rows": 1715277,
+          "excluded_invalid_observation": 0,
           "first_bin": "108",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "213",
           "negative": 1714150,
           "positive": 1127,
@@ -129,14 +193,22 @@
       {
         "number": 2,
         "train": {
+          "eligible_rows": 2774885,
+          "excluded_invalid_observation": 0,
           "first_bin": "1",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "213",
           "negative": 2772476,
           "positive": 2409,
           "rows": 2774885
         },
         "validation": {
+          "eligible_rows": 1613889,
+          "excluded_invalid_observation": 0,
           "first_bin": "214",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "319",
           "negative": 1612703,
           "positive": 1186,
@@ -146,14 +218,22 @@
       {
         "number": 3,
         "train": {
+          "eligible_rows": 4388774,
+          "excluded_invalid_observation": 0,
           "first_bin": "1",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "319",
           "negative": 4385179,
           "positive": 3595,
           "rows": 4388774
         },
         "validation": {
+          "eligible_rows": 1607643,
+          "excluded_invalid_observation": 0,
           "first_bin": "320",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "425",
           "negative": 1606425,
           "positive": 1218,
@@ -163,14 +243,22 @@
       {
         "number": 4,
         "train": {
+          "eligible_rows": 5996417,
+          "excluded_invalid_observation": 0,
           "first_bin": "1",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "425",
           "negative": 5991604,
           "positive": 4813,
           "rows": 5996417
         },
         "validation": {
+          "eligible_rows": 121748,
+          "excluded_invalid_observation": 0,
           "first_bin": "426",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "531",
           "negative": 120656,
           "positive": 1092,
@@ -180,14 +268,22 @@
       {
         "number": 5,
         "train": {
+          "eligible_rows": 6118165,
+          "excluded_invalid_observation": 0,
           "first_bin": "1",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "531",
           "negative": 6112260,
           "positive": 5905,
           "rows": 6118165
         },
         "validation": {
+          "eligible_rows": 158433,
+          "excluded_invalid_observation": 0,
           "first_bin": "532",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "637",
           "negative": 157311,
           "positive": 1122,
@@ -196,7 +292,11 @@
       }
     ],
     "holdout": {
+      "eligible_rows": 86022,
+      "excluded_invalid_observation": 0,
       "first_bin": "638",
+      "invalid_amount": 0,
+      "invalid_label": 0,
       "last_bin": "743",
       "negative": 84836,
       "positive": 1186,
@@ -211,19 +311,33 @@
     "bank_grade_as_of_eligibility": "UNVERIFIED_NO_LABEL_AVAILABILITY_OR_FEED_COVERAGE",
     "bin_count": 48,
     "dataset_id": "ulb-creditcard-v3",
+    "eligible_support_policy": "VALID_TIME_LABEL_AND_AMOUNT_ONLY",
+    "excluded_reason_counts": {
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "invalid_timestamp": 0
+    },
     "five_fold_class_support": "OBSERVED",
     "folds": [
       {
         "number": 1,
         "train": {
+          "eligible_rows": 47401,
+          "excluded_invalid_observation": 0,
           "first_bin": "0",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "11",
           "negative": 47255,
           "positive": 146,
           "rows": 47401
         },
         "validation": {
+          "eligible_rows": 46850,
+          "excluded_invalid_observation": 0,
           "first_bin": "12",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "17",
           "negative": 46779,
           "positive": 71,
@@ -233,14 +347,22 @@
       {
         "number": 2,
         "train": {
+          "eligible_rows": 94251,
+          "excluded_invalid_observation": 0,
           "first_bin": "0",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "17",
           "negative": 94034,
           "positive": 217,
           "rows": 94251
         },
         "validation": {
+          "eligible_rows": 50535,
+          "excluded_invalid_observation": 0,
           "first_bin": "18",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "23",
           "negative": 50471,
           "positive": 64,
@@ -250,14 +372,22 @@
       {
         "number": 3,
         "train": {
+          "eligible_rows": 144786,
+          "excluded_invalid_observation": 0,
           "first_bin": "0",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "23",
           "negative": 144505,
           "positive": 281,
           "rows": 144786
         },
         "validation": {
+          "eligible_rows": 11594,
+          "excluded_invalid_observation": 0,
           "first_bin": "24",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "29",
           "negative": 11525,
           "positive": 69,
@@ -267,14 +397,22 @@
       {
         "number": 4,
         "train": {
+          "eligible_rows": 156380,
+          "excluded_invalid_observation": 0,
           "first_bin": "0",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "29",
           "negative": 156030,
           "positive": 350,
           "rows": 156380
         },
         "validation": {
+          "eligible_rows": 35851,
+          "excluded_invalid_observation": 0,
           "first_bin": "30",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "35",
           "negative": 35824,
           "positive": 27,
@@ -284,14 +422,22 @@
       {
         "number": 5,
         "train": {
+          "eligible_rows": 192231,
+          "excluded_invalid_observation": 0,
           "first_bin": "0",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "35",
           "negative": 191854,
           "positive": 377,
           "rows": 192231
         },
         "validation": {
+          "eligible_rows": 49585,
+          "excluded_invalid_observation": 0,
           "first_bin": "36",
+          "invalid_amount": 0,
+          "invalid_label": 0,
           "last_bin": "41",
           "negative": 49522,
           "positive": 63,
@@ -300,7 +446,11 @@
       }
     ],
     "holdout": {
+      "eligible_rows": 42991,
+      "excluded_invalid_observation": 0,
       "first_bin": "42",
+      "invalid_amount": 0,
+      "invalid_label": 0,
       "last_bin": "47",
       "negative": 42939,
       "positive": 52,

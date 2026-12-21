@@ -11,3 +11,14 @@ Future notebook outline, **not executed**:
 5. For any later approved model work, fit preprocessing only on training folds, export lineage/metrics without raw data, and validate dataset/feature/manifest compatibility. No such work occurs in Increment 6.
 
 Kaggle is for public-data experiments. No confidential bank records, production credentials, fitted objects or models are included in this repository or its CI. CI uses only synthetic fixtures and never downloads large data.
+
+## Distinct readiness gates
+
+| Gate | Current state | Required evidence before use |
+| --- | --- | --- |
+| Restricted retrospective benchmark execution | **Preparation only** | Implement a dataset-specific reader, deterministic source-row identity, explicit invalid-row exclusion manifest, chronological relative-step/time-bin folds with equal-time grouping, frozen independent holdout, and training-fold-only preprocessing. Never infer absolute time, currency, bank posting legs, certified coverage or label availability. Test the execution protocol on small synthetic fixtures before any approved experiment. |
+| Synthetic schema-2 evaluation | **Executable on synthetic postings** | The existing tests exercise source binding, cutoffs, label history, tenant isolation, Cold Start and holdout. This does not approve a public dataset as schema-2 bank data. |
+| Bank-grade point-in-time training | **Blocked** | Obtain approved bank posting and source-feed mappings, versioned transaction/status observations, certified historical coverage known at each decision cutoff, label availability history, audited economic-transfer linkage and offline/online parity. |
+| Commercial model usage | **Not approved** | Review exact versioned dataset rights, intended commercial use and redistribution/model-output obligations with the owner. License reviews in the manifests remain `PENDING`; IBM HI-Small's original local acquisition lineage is unproven. |
+
+These gates are independent. A measured hash or diagnostic class support does not certify banking provenance or permit training. The selected portfolio stays unchanged.

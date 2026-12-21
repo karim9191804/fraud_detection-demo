@@ -13,3 +13,5 @@
 | AMLSim mirror | Unverified. | Unverified. | Unverified. |
 
 Synthetic schema-2 evaluation maps `impacted_account_token` to account novelty. It explicitly emits `MISSING_CUSTOMER_IDENTIFIER` because `BankingPostingV2` has no customer ID, and `BENEFICIARY_HISTORY_UNKNOWN` for a known counterparty without certified beneficiary history. It never creates a customer ID from the account. All novelty queries are restricted to training samples available by the training cutoff.
+
+Schema-2 history cohorts preserve the resolved coverage state: `PARTIAL` maps to `LIMITED_HISTORICAL_COVERAGE`, `MISSING` to `MISSING_HISTORICAL_COVERAGE`, `CONFLICTING` and `UNCERTIFIED` to separate explicit cohorts, and clean `CERTIFIED_COMPLETE` to `CERTIFIED_COMPLETE_HISTORY_30D`. `CERTIFIED_EMPTY` requires available zero incoming and outgoing counts before assigning `CERTIFIED_EMPTY_HISTORY_30D`; inconsistent counts are treated as conflicting. Additional unavailability reasons prevent a complete or empty assertion from becoming a certified-history cohort. Schema-1 cohort assignment remains unchanged.

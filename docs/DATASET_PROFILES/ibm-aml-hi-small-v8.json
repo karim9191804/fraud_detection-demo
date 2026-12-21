@@ -56,78 +56,168 @@
   "source_order_decreases": 2418736,
   "source_sample_disclosure": "NONE_AGGREGATES_ONLY",
   "time_bins": {
-    "2022-09-01": [
-      1114921,
-      322
-    ],
-    "2022-09-02": [
-      754449,
-      408
-    ],
-    "2022-09-03": [
-      207382,
-      391
-    ],
-    "2022-09-04": [
-      207430,
-      407
-    ],
-    "2022-09-05": [
-      482650,
-      471
-    ],
-    "2022-09-06": [
-      482089,
-      531
-    ],
-    "2022-09-07": [
-      482751,
-      497
-    ],
-    "2022-09-08": [
-      482773,
-      539
-    ],
-    "2022-09-09": [
-      654467,
-      514
-    ],
-    "2022-09-10": [
-      208325,
-      442
-    ],
-    "2022-09-11": [
-      396,
-      232
-    ],
-    "2022-09-12": [
-      281,
-      170
-    ],
-    "2022-09-13": [
-      184,
-      106
-    ],
-    "2022-09-14": [
-      121,
-      70
-    ],
-    "2022-09-15": [
-      46,
-      28
-    ],
-    "2022-09-16": [
-      46,
-      26
-    ],
-    "2022-09-17": [
-      23,
-      15
-    ],
-    "2022-09-18": [
-      11,
-      8
-    ]
+    "2022-09-01": {
+      "eligible_negative": 1114599,
+      "eligible_positive": 322,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 1114921,
+      "source_negative": 1114599,
+      "source_positive": 322
+    },
+    "2022-09-02": {
+      "eligible_negative": 754041,
+      "eligible_positive": 408,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 754449,
+      "source_negative": 754041,
+      "source_positive": 408
+    },
+    "2022-09-03": {
+      "eligible_negative": 206991,
+      "eligible_positive": 391,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 207382,
+      "source_negative": 206991,
+      "source_positive": 391
+    },
+    "2022-09-04": {
+      "eligible_negative": 207023,
+      "eligible_positive": 407,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 207430,
+      "source_negative": 207023,
+      "source_positive": 407
+    },
+    "2022-09-05": {
+      "eligible_negative": 482179,
+      "eligible_positive": 471,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 482650,
+      "source_negative": 482179,
+      "source_positive": 471
+    },
+    "2022-09-06": {
+      "eligible_negative": 481558,
+      "eligible_positive": 531,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 482089,
+      "source_negative": 481558,
+      "source_positive": 531
+    },
+    "2022-09-07": {
+      "eligible_negative": 482254,
+      "eligible_positive": 497,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 482751,
+      "source_negative": 482254,
+      "source_positive": 497
+    },
+    "2022-09-08": {
+      "eligible_negative": 482234,
+      "eligible_positive": 539,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 482773,
+      "source_negative": 482234,
+      "source_positive": 539
+    },
+    "2022-09-09": {
+      "eligible_negative": 653953,
+      "eligible_positive": 514,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 654467,
+      "source_negative": 653953,
+      "source_positive": 514
+    },
+    "2022-09-10": {
+      "eligible_negative": 207883,
+      "eligible_positive": 442,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 208325,
+      "source_negative": 207883,
+      "source_positive": 442
+    },
+    "2022-09-11": {
+      "eligible_negative": 164,
+      "eligible_positive": 232,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 396,
+      "source_negative": 164,
+      "source_positive": 232
+    },
+    "2022-09-12": {
+      "eligible_negative": 111,
+      "eligible_positive": 170,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 281,
+      "source_negative": 111,
+      "source_positive": 170
+    },
+    "2022-09-13": {
+      "eligible_negative": 78,
+      "eligible_positive": 106,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 184,
+      "source_negative": 78,
+      "source_positive": 106
+    },
+    "2022-09-14": {
+      "eligible_negative": 51,
+      "eligible_positive": 70,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 121,
+      "source_negative": 51,
+      "source_positive": 70
+    },
+    "2022-09-15": {
+      "eligible_negative": 18,
+      "eligible_positive": 28,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 46,
+      "source_negative": 18,
+      "source_positive": 28
+    },
+    "2022-09-16": {
+      "eligible_negative": 20,
+      "eligible_positive": 26,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 46,
+      "source_negative": 20,
+      "source_positive": 26
+    },
+    "2022-09-17": {
+      "eligible_negative": 8,
+      "eligible_positive": 15,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 23,
+      "source_negative": 8,
+      "source_positive": 15
+    },
+    "2022-09-18": {
+      "eligible_negative": 3,
+      "eligible_positive": 8,
+      "invalid_amount": 0,
+      "invalid_label": 0,
+      "rows": 11,
+      "source_negative": 3,
+      "source_positive": 8
+    }
   },
   "time_max": "2022-09-18T16:18:00",
   "time_min": "2022-09-01T00:00:00"

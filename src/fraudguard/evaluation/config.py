@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from fraudguard.evaluation.cold_start import COHORT_NAMES
+from fraudguard.evaluation.cold_start import COHORT_NAMES, COHORT_NAMES_V1
 
 
 class TemporalEvaluationConfig(BaseModel):
@@ -40,7 +40,7 @@ class TemporalEvaluationConfig(BaseModel):
     transaction_observation_protocol_version: Literal["1", "2"] = "1"
     label_observation_protocol_version: Literal["1", "2"] = "1"
     coverage_observation_protocol_version: Literal["1", "2"] = "1"
-    enabled_cohorts: tuple[str, ...] = COHORT_NAMES
+    enabled_cohorts: tuple[str, ...] = COHORT_NAMES_V1
 
     @field_validator("holdout_start_utc", "holdout_end_utc")
     @classmethod
@@ -51,6 +51,8 @@ class TemporalEvaluationConfig(BaseModel):
 
     @model_validator(mode="after")
     def check_config(self) -> "TemporalEvaluationConfig":
+        if self.dataset_schema_version == "2" and self.enabled_cohorts == COHORT_NAMES_V1:
+            object.__setattr__(self, "enabled_cohorts", COHORT_NAMES)
         if self.holdout_start_utc >= self.holdout_end_utc:
             raise ValueError("Invalid final holdout interval")
         if self.mode == "rolling" and (

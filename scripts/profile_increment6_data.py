@@ -97,12 +97,11 @@ def profile(dataset: str, path: Path, output: Path) -> dict:
                     result["invalid_label_rows"] += 1
                 else:
                     result["label_counts"][label] += 1
+                time_valid = False
                 try:
                     bucket, value = _time_bin(dataset, row[schema["time"]])
                     key = str(bucket)
-                    counts = result["time_bins"].setdefault(key, [0, 0])
-                    counts[0] += 1
-                    counts[1] += label == "1"
+                    time_valid = True
                     result["time_min"] = (value if result["time_min"] is None
                                           else min(result["time_min"], value))
                     result["time_max"] = (value if result["time_max"] is None
@@ -112,6 +111,7 @@ def profile(dataset: str, path: Path, output: Path) -> dict:
                     previous_time = value
                 except (ValueError, OverflowError):
                     result["invalid_time_rows"] += 1
+                amount_valid = True
                 for index in schema["amount"]:
                     try:
                         amount = Decimal(row[index])
@@ -119,7 +119,27 @@ def profile(dataset: str, path: Path, output: Path) -> dict:
                             raise ValueError
                     except (InvalidOperation, ValueError):
                         result["invalid_amount_rows"] += 1
+                        amount_valid = False
                         break
+                if time_valid:
+                    counts = result["time_bins"].setdefault(key, {
+                        "rows": 0, "source_positive": 0, "source_negative": 0,
+                        "invalid_label": 0, "invalid_amount": 0,
+                        "eligible_positive": 0, "eligible_negative": 0,
+                    })
+                    counts["rows"] += 1
+                    if label == "1":
+                        counts["source_positive"] += 1
+                    elif label == "0":
+                        counts["source_negative"] += 1
+                    else:
+                        counts["invalid_label"] += 1
+                    if not amount_valid:
+                        counts["invalid_amount"] += 1
+                    if amount_valid and label == "1":
+                        counts["eligible_positive"] += 1
+                    elif amount_valid and label == "0":
+                        counts["eligible_negative"] += 1
                 if schema["kind"] is not None:
                     result["kind_counts"][row[schema["kind"]]] += 1
                 for index in schema["currency"]:

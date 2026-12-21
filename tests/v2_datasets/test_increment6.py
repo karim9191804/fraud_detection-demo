@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from fraudguard.contracts.evaluation import EvaluationLabel, EvaluationSample, LabelState
-from fraudguard.contracts.feature import FeatureExecutionConfigV2, FeatureResult
+from fraudguard.contracts.feature import FeatureExecutionConfigV2, FeatureResult, FeatureStatus
 from fraudguard.contracts.label_history import LabelHistoryStore, LabelObservation, OutcomeState
 from fraudguard.contracts.transaction import Direction, TransactionType
 from fraudguard.contracts.transaction_v2 import BankingPostingV2
@@ -161,10 +161,45 @@ def test_streaming_profile_measures_rows_duplicates_labels_and_is_repeatable(tmp
     assert first["rows"] == 3
     assert first["duplicate_identical_rows"] == 1
     assert first["label_counts"] == {"0": 2, "1": 1}
-    assert first["time_bins"] == {"1": [2, 0], "2": [1, 1]}
+    assert first["time_bins"]["1"] == {
+        "rows": 2, "source_positive": 0, "source_negative": 2,
+        "invalid_label": 0, "invalid_amount": 0,
+        "eligible_positive": 0, "eligible_negative": 2,
+    }
+    assert first["time_bins"]["2"]["eligible_positive"] == 1
     assert first == profile("paysim-v2", source, output)
     assert first["file_sha256"] == sha256_file(source)
     assert diagnose(first)["five_fold_class_support"] == "UNVERIFIED"
+
+
+def test_invalid_labels_and_amounts_cannot_establish_negative_support(tmp_path: Path):
+    source = tmp_path / "invalid_paysim.csv"
+    with source.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        fields = SCHEMAS["paysim-v2"]["header"]
+        writer.writerow(fields)
+        for step in range(1, 15):
+            for changes in ({"isFraud": "1"}, {"isFraud": "unknown"},
+                            {"isFraud": "0", "amount": "NaN"}):
+                writer.writerow(tuple(paysim_row(step=str(step), **changes)[key]
+                                      for key in fields))
+        writer.writerow(tuple(paysim_row(step="bad", isFraud="0")[key]
+                              for key in fields))
+    measured = profile("paysim-v2", source, tmp_path / "profile.json")
+    assert measured["label_counts"] == {"1": 14, "0": 15}
+    assert measured["invalid_label_rows"] == 14
+    assert measured["invalid_time_rows"] == 1
+    assert measured["invalid_amount_rows"] == 14
+    assert measured["time_bins"]["1"]["source_negative"] == 1
+    assert measured["time_bins"]["1"]["eligible_negative"] == 0
+    diagnostic = diagnose(measured)
+    assert diagnostic["five_fold_class_support"] == "NOT_OBSERVED"
+    assert diagnostic["folds"][0]["validation"]["negative"] == 0
+    assert diagnostic["excluded_reason_counts"] == {
+        "invalid_timestamp": 1, "invalid_label": 14, "invalid_amount": 14,
+    }
+    with pytest.raises(ValueError, match="explicit temporal support bin"):
+        diagnose({**measured, "time_bins": {"1": [3, 1]}})
 
 
 def test_streaming_ibm_profile_flags_bad_time_and_amount(tmp_path: Path):
@@ -256,8 +291,12 @@ def schema2_config(samples: tuple[EvaluationSample, ...]) -> TemporalEvaluationC
 
 def test_schema2_temporal_folds_cold_start_and_holdout():
     samples = schema2_samples()
-    manifest = TemporalSplitter(schema2_config(samples)).split(samples)
+    config = schema2_config(samples)
+    assert "CONFLICTING_HISTORICAL_COVERAGE" in config.enabled_cohorts
+    assert "UNCERTIFIED_HISTORICAL_COVERAGE" in config.enabled_cohorts
+    manifest = TemporalSplitter(config).split(samples)
     assert len(manifest.folds) == 5 and manifest.holdout_indices == (9, 10)
+    assert manifest.cohort_definition_version == "2"
     assert manifest.source_binding_id == samples[0].features.source_binding_id
     assert manifest.source_feed == "synthetic-feed"
     assert all(set(fold.train_indices).isdisjoint(manifest.holdout_indices)
@@ -268,6 +307,53 @@ def test_schema2_temporal_folds_cold_start_and_holdout():
     assert "BANK_NEWNESS_UNVERIFIED" in cohorts
     assert entity_disjoint_validation_indices(manifest.folds[3], samples,
                                                "customer") == ()
+
+
+@pytest.mark.parametrize(("state", "reasons", "expected"), (
+    ("PARTIAL", ("COVERAGE_PARTIAL",), "LIMITED_HISTORICAL_COVERAGE"),
+    ("MISSING", ("COVERAGE_MISSING",), "MISSING_HISTORICAL_COVERAGE"),
+    ("CONFLICTING", ("COVERAGE_CONFLICTING",), "CONFLICTING_HISTORICAL_COVERAGE"),
+    ("UNCERTIFIED", ("COVERAGE_UNCERTIFIED",), "UNCERTIFIED_HISTORICAL_COVERAGE"),
+    ("CERTIFIED_COMPLETE", (), "CERTIFIED_COMPLETE_HISTORY_30D"),
+    ("CERTIFIED_EMPTY", (), "CERTIFIED_EMPTY_HISTORY_30D"),
+    ("CERTIFIED_COMPLETE", ("UNBOUND_SOURCE_OBSERVATION",),
+     "UNCERTIFIED_HISTORICAL_COVERAGE"),
+))
+def test_schema2_cold_start_preserves_coverage_state(state, reasons, expected):
+    samples = schema2_samples()
+    target = samples[5]
+    features = tuple(
+        value.model_copy(update={"status": FeatureStatus.AVAILABLE,
+                                 "value": 0 if state == "CERTIFIED_EMPTY" else 1})
+        if state in {"CERTIFIED_EMPTY", "CERTIFIED_COMPLETE"} and value.feature_id in {
+            "incoming_posting_count_30d", "outgoing_posting_count_30d"
+        } else value for value in target.features.features
+    )
+    result = target.features.model_copy(update={
+        "coverage_state": state, "history_unavailable_reasons": reasons,
+        "features": features,
+    })
+    cohorts = assign_cohorts(EvaluationSample(target.transaction, result, target.label),
+                             samples[:2], START + 2 * DAY)
+    coverage_cohorts = {
+        "LIMITED_HISTORICAL_COVERAGE", "MISSING_HISTORICAL_COVERAGE",
+        "CONFLICTING_HISTORICAL_COVERAGE", "UNCERTIFIED_HISTORICAL_COVERAGE",
+        "CERTIFIED_COMPLETE_HISTORY_30D", "CERTIFIED_EMPTY_HISTORY_30D",
+    }
+    assert coverage_cohorts.intersection(cohorts) == {expected}
+    assert "MISSING_CUSTOMER_IDENTIFIER" in cohorts
+
+
+def test_schema2_certified_empty_requires_usable_zero_counts():
+    samples = schema2_samples()
+    target = samples[5]
+    result = target.features.model_copy(update={
+        "coverage_state": "CERTIFIED_EMPTY", "history_unavailable_reasons": (),
+    })
+    cohorts = assign_cohorts(EvaluationSample(target.transaction, result, target.label),
+                             samples[:2], START + 2 * DAY)
+    assert "CONFLICTING_HISTORICAL_COVERAGE" in cohorts
+    assert "CERTIFIED_EMPTY_HISTORY_30D" not in cohorts
 
 
 def test_schema2_delay_provenance_and_decision_leakage():

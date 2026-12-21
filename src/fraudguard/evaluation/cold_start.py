@@ -11,7 +11,7 @@ from fraudguard.contracts.transaction import normalize_utc
 from fraudguard.contracts.transaction_v2 import BankingPostingV2
 from fraudguard.evaluation.manifests import FoldManifest
 
-COHORT_NAMES = (
+COHORT_NAMES_V1 = (
     "BANK_NEWNESS_UNVERIFIED", "BENEFICIARY_HISTORY_UNKNOWN", "BENEFICIARY_OBSERVED_30D",
     "BENEFICIARY_UNSEEN_30D", "CERTIFIED_EMPTY_HISTORY_30D",
     "KNOWN_ACCOUNT_IN_TRAINING", "KNOWN_CUSTOMER_IN_TRAINING",
@@ -19,6 +19,9 @@ COHORT_NAMES = (
     "MISSING_CUSTOMER_IDENTIFIER", "MISSING_HISTORICAL_COVERAGE",
     "UNSEEN_ACCOUNT_IN_TRAINING", "UNSEEN_CUSTOMER_IN_TRAINING",
 )
+COHORT_NAMES = tuple(sorted((*COHORT_NAMES_V1, "CERTIFIED_COMPLETE_HISTORY_30D",
+                             "CONFLICTING_HISTORICAL_COVERAGE",
+                             "UNCERTIFIED_HISTORICAL_COVERAGE")))
 
 
 def assign_cohorts(
@@ -48,17 +51,36 @@ def assign_cohorts(
             cohorts.add("MISSING_BENEFICIARY_IDENTIFIER")
         else:
             cohorts.add("BENEFICIARY_HISTORY_UNKNOWN")
-        if target.features.history_unavailable_reasons:
+        coverage_state = target.features.coverage_state
+        if coverage_state == "PARTIAL":
+            cohorts.add("LIMITED_HISTORICAL_COVERAGE")
+        elif coverage_state == "MISSING":
             cohorts.add("MISSING_HISTORICAL_COVERAGE")
-        elif target.features.coverage_state == "CERTIFIED_COMPLETE":
+        elif coverage_state == "CONFLICTING":
+            cohorts.add("CONFLICTING_HISTORICAL_COVERAGE")
+        elif coverage_state == "UNCERTIFIED":
+            cohorts.add("UNCERTIFIED_HISTORICAL_COVERAGE")
+        elif target.features.history_unavailable_reasons:
+            cohorts.add("UNCERTIFIED_HISTORICAL_COVERAGE")
+        elif coverage_state == "CERTIFIED_COMPLETE":
+            count = target.features.by_id("incoming_posting_count_30d")
+            outgoing = target.features.by_id("outgoing_posting_count_30d")
+            if (count.status is FeatureStatus.AVAILABLE
+                and outgoing.status is FeatureStatus.AVAILABLE):
+                cohorts.add("CERTIFIED_COMPLETE_HISTORY_30D")
+            else:
+                cohorts.add("UNCERTIFIED_HISTORICAL_COVERAGE")
+        elif coverage_state == "CERTIFIED_EMPTY":
             count = target.features.by_id("incoming_posting_count_30d")
             outgoing = target.features.by_id("outgoing_posting_count_30d")
             if (count.status is FeatureStatus.AVAILABLE
                 and outgoing.status is FeatureStatus.AVAILABLE
                 and count.value == outgoing.value == 0):
                 cohorts.add("CERTIFIED_EMPTY_HISTORY_30D")
+            else:
+                cohorts.add("CONFLICTING_HISTORICAL_COVERAGE")
         else:
-            cohorts.add("LIMITED_HISTORICAL_COVERAGE")
+            cohorts.add("UNCERTIFIED_HISTORICAL_COVERAGE")
         return tuple(sorted(cohorts))
     if tx.customer_token is None:
         cohorts.add("MISSING_CUSTOMER_IDENTIFIER")

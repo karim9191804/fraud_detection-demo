@@ -2,6 +2,8 @@
 
 The owner authorized PaySim, ULB and IBM HI-Small profiling. Only these files were pursued. Raw files and duplicate-detection SQLite files are under Git-ignored `data/`; the committed `DATASET_PROFILES/*.json` contain aggregate measurements and hashes, never raw rows, account IDs or credentials. `scripts/profile_increment6_data.py` streams CSV with the standard library, checks the exact header, measures null cells, finite monetary text, labels, relative/declared time bins, and identical rows using an on-disk SHA-256 index. Re-running the script resets the local index. It does not perform resampling or fit a model.
 
+After the final hardening, time bins explicitly separate binary source positives, binary source negatives, invalid labels, invalid amounts and eligible class support. Rows with invalid timestamps have a separate exclusion count and enter no time bin. Invalid amount and invalid label reasons may overlap for one row; neither can establish eligible class support. These source labels are not confirmed outcome observations.
+
 | File | Acquisition and measured hash | Rows / schema | Labels, missingness and duplicates | Time |
 | --- | --- | --- | --- | --- |
 | ULB `creditcard.csv` | Downloaded from Kaggle v3; SHA-256 `76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`; 150,828,752 bytes; byte-identical to a pre-existing V1 copy, which was not changed | 284,807 × 31; exact `Time,V1…V28,Amount,Class` header | 492 `Class=1`, 284,315 `Class=0`; 0 empty cells; 1,081 identical raw rows; 0 invalid amounts/times | `Time` 0–172,792 **relative seconds**, 48 observed hour bins |

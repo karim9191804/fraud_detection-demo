@@ -274,6 +274,7 @@ class TemporalSplitter:
             holdout_start_utc=config.holdout_start_utc,
             holdout_end_utc=config.holdout_end_utc, holdout_indices=holdout,
             holdout_partition_indices=holdout_partition, excluded_holdout=excluded_holdout,
-            cohort_definition_version="1", cohort_definitions=config.enabled_cohorts,
+            cohort_definition_version=("2" if config.dataset_schema_version == "2" else "1"),
+            cohort_definitions=config.enabled_cohorts,
             environment=_environment(ordered), folds=tuple(folds),
         )
