@@ -1,0 +1,1 @@
+{"model_name":"random_forest","seed":17,"max_workers":2,"max_training_seconds":600,"hyperparameters":{"n_estimators":200,"max_depth":8},"fit_mode":"DISABLED"}

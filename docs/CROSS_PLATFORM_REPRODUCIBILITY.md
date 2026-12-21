@@ -1,0 +1,5 @@
+# Cross-platform byte and experiment reproducibility
+
+Increment 6 exposed a Windows `core.autocrlf=true` checkout difference: configuration JSON files were rewritten with CRLF and failed byte-level SHA-256 validation although the Git commit was unchanged. `.gitattributes` now pins `configs/datasets/*.v1.json` and `configs/datasets/manifests/*.json` to LF checkouts on Windows, Linux, GitHub Actions and Kaggle. Existing approved mapping hashes are preserved; they were not regenerated. The test suite verifies the exact raw bytes and manifest fingerprints. Git index normalization must be reviewed when this policy is first applied, rather than silently changing hashes.
+
+Source data hashes refer to exact file bytes and remain independent of Git line endings. Store repository commit SHA, dataset version/file SHA-256, FeatureSet, split/preprocessing/model config identities, seed, Python/platform and optional dependency versions in later artifacts. Numeric reproducibility can still vary with platform/BLAS and optional ML libraries; pinning versions without artifact hashes is not a complete supply-chain lock. No real-dataset fitting is claimed here.

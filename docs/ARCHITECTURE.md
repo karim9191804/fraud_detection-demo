@@ -137,3 +137,7 @@ The schema-2 synthetic posting adapter and `BidirectionalFeatureEngine` are sepa
 # Increment 6 dataset boundary
 
 Public Kaggle dataset manifests live in `configs/datasets/manifests/`. They record metadata and mapping-file identity; measured PaySim, ULB and IBM file hashes are explicit. The restricted PaySim parser deliberately retains relative time and unknown currency. Schema-2 evaluation accepts synthetic `BankingPostingV2` plus `BankingFeatureResult` only with an explicit matching source binding and feed; the temporal splitter and Cold Start cohorts preserve schema-1 behavior. See `SCHEMA_V2_EVALUATION_COMPATIBILITY.md`. This is a research/evaluation contract boundary, not production scoring or bank data certification.
+
+# Increment 7A benchmark boundary
+
+`fraudguard.benchmark` adds source-specific public benchmark rows, FeatureSets, source-time partitions, fold-only preprocessing, metrics and disabled model adapters. It does not convert PaySim, ULB or IBM into bank-grade posting histories. `.gitattributes` pins byte-fingerprinted mapping and manifest JSON to LF checkouts. See `BENCHMARK_EVALUATION_PROTOCOL.md` and `TRAINING_READINESS_GATES.md`. No selected-dataset model is fitted or promoted.

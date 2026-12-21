@@ -1,0 +1,1 @@
+{"model_name":"catboost","seed":17,"max_workers":2,"max_training_seconds":900,"hyperparameters":{"iterations":200,"depth":6,"learning_rate":0.05},"fit_mode":"DISABLED"}

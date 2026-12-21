@@ -1,0 +1,1 @@
+{"model_name":"lightgbm","seed":17,"max_workers":2,"max_training_seconds":900,"hyperparameters":{"n_estimators":200,"num_leaves":31,"learning_rate":0.05},"fit_mode":"DISABLED"}
