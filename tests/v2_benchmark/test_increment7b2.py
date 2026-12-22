@@ -1,0 +1,227 @@
+"""Increment 7B.2 governance and bounded process regressions (no public fitting)."""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from fraudguard.benchmark.approval import ExecutionApproval, load_execution_approval
+from fraudguard.benchmark.approved_pipeline import (
+    execute_approved_research,
+    training_class_weight_ratio,
+)
+from fraudguard.benchmark.cold_start import TrainingHistoryIndex
+from fraudguard.benchmark.contracts import HEADERS, adapt_row
+from fraudguard.benchmark.disk_temporal import (
+    SourceWindowConfig,
+    load_candidate_window_profile,
+    plan_disk_temporal,
+)
+from fraudguard.benchmark.execution_runtime import WorkerLimits, run_bounded_worker
+from fraudguard.benchmark.indexed_store import IndexedFeatureStore
+from fraudguard.benchmark.native_runner import run_native_fit
+from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
+from fraudguard.benchmark.real_estimators import NativeFitRequest
+from fraudguard.benchmark.scalable import ScalableFeatureConfig
+from fraudguard.datasets.manifest import DatasetManifest
+
+ROOT = Path(__file__).parents[2]
+DATASET = "ulb-creditcard-v3"
+FILE_SHA = "a" * 64
+CODE_SHA = "b" * 40
+SPLIT_SHA = "c" * 64
+
+
+def _manifest():
+    path = ROOT / "configs/datasets/manifests/ulb-creditcard-v3.json"
+    manifest = DatasetManifest.model_validate_json(path.read_text(encoding="utf-8"))
+    return manifest.model_copy(update={"license_review": "APPROVED"})
+
+
+def _approval(manifest: DatasetManifest) -> ExecutionApproval:
+    return ExecutionApproval(
+        status="APPROVED", scope="RESEARCH_ONLY", dataset_id=DATASET,
+        code_revision=CODE_SHA, dataset_manifest_id=manifest.identity,
+        source_file_sha256=FILE_SHA, expected_source_rows=12,
+        split_config_id=SPLIT_SHA, allowed_models=("xgboost", "lightgbm"),
+        model_config_ids={"xgboost": "d" * 64, "lightgbm": "e" * 64},
+        max_rss_mb=512, max_scratch_mb=512, max_training_seconds=10,
+        max_workers=2, owner_approval_reference="OWNER-TEST",
+        legal_clearance_reference="LEGAL-TEST",
+        acquisition_lineage_reference="SOURCE-TEST", kaggle_private_execution=True,
+    )
+
+
+def test_execution_approval_requires_independent_digest_and_matching_scope(tmp_path):
+    manifest = _manifest()
+    record = _approval(manifest)
+    path = tmp_path / "external-approval.json"
+    path.write_text(record.model_dump_json(), encoding="utf-8")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    kwargs = dict(expected_record_sha256=digest, manifest=manifest, code_revision=CODE_SHA,
+                  split_config_id=SPLIT_SHA, source_file_sha256=FILE_SHA,
+                  expected_source_rows=12)
+    assert load_execution_approval(path, **kwargs) == record
+    with pytest.raises(PermissionError, match="digest"):
+        load_execution_approval(path, **{**kwargs, "expected_record_sha256": "0" * 64})
+    with pytest.raises(PermissionError, match="not approved"):
+        load_execution_approval(path, **{**kwargs, "code_revision": "0" * 40})
+    with pytest.raises(PermissionError, match="not approved"):
+        load_execution_approval(path, **{**kwargs, "expected_source_rows": 11})
+    pending = manifest.model_copy(update={"license_review": "PENDING"})
+    with pytest.raises(PermissionError, match="not approved"):
+        load_execution_approval(path, **{**kwargs, "manifest": pending})
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(PermissionError, match="digest"):
+        load_execution_approval(path, **kwargs)
+
+
+def test_execution_approval_rejects_wrong_models_and_unbounded_values():
+    record = _approval(_manifest())
+    with pytest.raises(ValueError, match="Incomplete"):
+        ExecutionApproval.model_validate({**record.model_dump(), "allowed_models": ()})
+    with pytest.raises(ValueError):
+        ExecutionApproval.model_validate({**record.model_dump(), "max_workers": 100})
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_search_parameters_and_weights_fail_closed(value):
+    with pytest.raises(ValueError):
+        BoostingRunConfig(dataset_id=DATASET, model_family="xgboost",
+                          hyperparameters={"learning_rate": value})
+    with pytest.raises(ValueError):
+        library_parameters(BoostingRunConfig(dataset_id=DATASET,
+                                             model_family="xgboost"),
+                           class_weight_ratio=value)
+
+
+def test_class_weight_uses_fit_only_negative_to_positive_support():
+    assert training_class_weight_ratio((90, 10), "training_ratio") == 9.0
+    assert training_class_weight_ratio((90, 10), "none") == 1.0
+    with pytest.raises(ValueError, match="fit-only"):
+        training_class_weight_ratio((90, 0), "training_ratio")
+
+
+def test_worker_deadline_and_resource_failure_kill_process(tmp_path):
+    limits = WorkerLimits(max_seconds=1, max_rss_mb=512, max_scratch_mb=1)
+    with pytest.raises(TimeoutError, match="deadline"):
+        run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
+                           scratch=tmp_path, limits=limits)
+    with pytest.raises(MemoryError, match="RSS budget"):
+        run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
+                           scratch=tmp_path,
+                           limits=WorkerLimits(10, 1, 1))
+    (tmp_path / "large").write_bytes(b"x" * (1024 * 1024 + 1))
+    with pytest.raises(RuntimeError, match="scratch budget"):
+        run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
+                           scratch=tmp_path,
+                           limits=WorkerLimits(10, 512, 1))
+
+
+def test_public_native_fit_refuses_missing_approval(tmp_path):
+    paths = [tmp_path / f"{name}.npy" for name in
+             ("train_x", "train_y", "early_x", "early_y", "validation_x",
+              "validation_y")]
+    request = NativeFitRequest("xgboost", "cpu", 17, 1, 20, 3, 1.0,
+                               ("amount",), *paths, tmp_path / "model.json",
+                               tmp_path / "result.json")
+    with pytest.raises(PermissionError, match="owner approval"):
+        run_native_fit(request, scratch=tmp_path, limits=WorkerLimits(10, 512, 512))
+    with pytest.raises(ValueError, match="hyperparameter"):
+        NativeFitRequest("xgboost", "cpu", 17, 1, 20, 3, 1.0,
+                         ("amount",), *paths, tmp_path / "model.json",
+                         tmp_path / "result.json", {"unbounded": 5})
+
+
+def test_disk_temporal_plan_is_chronological_and_holdout_sealed(tmp_path):
+    records = []
+    for hour in range(9):
+        for label in (0, 1):
+            row = 2 + hour * 2 + label
+            values = (str(hour * 3600), *("0.1" for _ in range(28)), "10", str(label))
+            records.append(adapt_row(DATASET, HEADERS[DATASET], values, FILE_SHA, row))
+    path = tmp_path / "features.sqlite3"
+    config = ScalableFeatureConfig(DATASET, FILE_SHA)
+    with IndexedFeatureStore(path, DATASET, FILE_SHA) as store:
+        receipt = store.ingest(records, config, expected_source_rows=18)
+        windows = SourceWindowConfig(DATASET, FILE_SHA, 18,
+                                     tuple((hour, hour) for hour in range(3, 8)),
+                                     (8, 8))
+        plan = plan_disk_temporal(store, windows)
+        assert plan.record_fingerprint == receipt.record_fingerprint
+        assert plan.holdout_sealed
+        assert len(plan.folds) == 5
+        assert plan.folds[0].fit_window == (0, 1)
+        assert plan.folds[0].inner_stop_window == (2, 2)
+        assert plan.folds[0].validation_window == (3, 3)
+        assert plan.folds[-1].validation_window == (7, 7)
+        assert plan.holdout_window == (8, 8)
+        assert tuple(store.iter_bucket_rows(8, 8)) == (18, 19)
+        assert plan.holdout_support == (1, 1)
+        with pytest.raises(ValueError, match="receipt"):
+            plan_disk_temporal(store, SourceWindowConfig(DATASET, FILE_SHA, 17,
+                windows.validation_windows, windows.holdout_window))
+    candidate = load_candidate_window_profile(
+        ROOT / "configs/benchmark/windows/ulb.v1.json"
+    )
+    assert candidate.dataset_id == DATASET and not candidate.execution_approved
+
+
+def test_public_pipeline_stops_at_pending_dataset_rights_before_reading_source(tmp_path):
+    manifest = _manifest().model_copy(update={"license_review": "PENDING"})
+    windows = load_candidate_window_profile(
+        ROOT / "configs/benchmark/windows/ulb.v1.json"
+    )
+    record = _approval(manifest).model_copy(update={
+        "dataset_manifest_id": manifest.identity,
+        "source_file_sha256": windows.source_file_sha256,
+        "expected_source_rows": windows.expected_source_rows,
+        "split_config_id": windows.identity,
+        "code_revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+        ).strip(),
+    })
+    path = tmp_path / "owner-record.json"
+    path.write_text(record.model_dump_json(), encoding="utf-8")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(PermissionError, match="not approved"):
+        execute_approved_research(DATASET, tmp_path / "missing.csv",
+                                  approval_path=path, approval_sha256=digest,
+                                  output_dir=tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_indexed_cold_start_matches_reference_without_future_history(tmp_path):
+    source = "paysim-v2"
+    records = []
+    for step, row, origin in ((1, 2, "A"), (2, 3, "B"), (3, 4, "A")):
+        values = (str(step), "TRANSFER", "10", origin, "0", "0", "C", "0", "0",
+                  str(row % 2), "0")
+        records.append(adapt_row(source, HEADERS[source], values, FILE_SHA, row))
+    with IndexedFeatureStore(tmp_path / "cold.sqlite3", source, FILE_SHA) as store:
+        store.ingest(records, ScalableFeatureConfig(source, FILE_SHA),
+                     expected_source_rows=3)
+        indexed = TrainingHistoryIndex.from_indexed_metadata(
+            source, FILE_SHA, store.iter_bucket_metadata(1, 2),
+        )
+        reference = TrainingHistoryIndex.from_training(source, FILE_SHA, records[:2])
+        assert indexed.classify(records[2]) == reference.classify(records[2])
+
+
+def test_kaggle_notebooks_remain_unexecuted_and_require_external_record():
+    for filename in ("ulb_benchmark.ipynb", "paysim_benchmark.ipynb",
+                     "ibm_hi_small_benchmark.ipynb"):
+        notebook = json.loads((ROOT / "notebooks" / filename).read_text(encoding="utf-8"))
+        code = "\n".join("".join(cell["source"]) for cell in notebook["cells"]
+                         if cell["cell_type"] == "code")
+        assert "PREFLIGHT_ONLY" in code
+        assert "FRAUDGUARD_APPROVAL_SHA256" in code
+        assert "execute_approved_research" in code
+        assert all(cell.get("execution_count") is None and cell.get("outputs") == []
+                   for cell in notebook["cells"] if cell["cell_type"] == "code")
+        for cell in notebook["cells"]:
+            if cell["cell_type"] == "code":
+                compile("".join(cell["source"]), filename, "exec")

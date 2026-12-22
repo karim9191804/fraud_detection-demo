@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "status": "CANDIDATE_UNAPPROVED",
+  "config": {
+    "dataset_id": "paysim-v2",
+    "source_file_sha256": "16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b",
+    "expected_source_rows": 6362620,
+    "validation_windows": [[108, 213], [214, 319], [320, 425], [426, 531], [532, 637]],
+    "holdout_window": [638, 743],
+    "gap_buckets": 0,
+    "max_inner_stop_buckets": 20,
+    "execution_approved": false
+  }
+}

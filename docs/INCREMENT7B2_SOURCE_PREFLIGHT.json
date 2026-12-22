@@ -1,0 +1,32 @@
+{
+  "datasets": {
+    "ibm-aml-hi-small-v8": {
+      "acquisition_lineage": "UNATTESTED",
+      "file_bytes": 475664283,
+      "file_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+      "kaggle_version": 8,
+      "license_review": "PENDING",
+      "physical_rows": 5078345,
+      "schema_matched": true
+    },
+    "paysim-v2": {
+      "acquisition_lineage": "RECORDED_IN_INCREMENT_6",
+      "file_bytes": 493534783,
+      "file_sha256": "16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b",
+      "kaggle_version": 2,
+      "license_review": "PENDING",
+      "physical_rows": 6362620,
+      "schema_matched": true
+    },
+    "ulb-creditcard-v3": {
+      "acquisition_lineage": "RECORDED_IN_INCREMENT_6",
+      "file_bytes": 150828752,
+      "file_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+      "kaggle_version": 3,
+      "license_review": "PENDING",
+      "physical_rows": 284807,
+      "schema_matched": true
+    }
+  },
+  "scope": "READ_ONLY_SOURCE_PREFLIGHT_NO_TRAINING"
+}

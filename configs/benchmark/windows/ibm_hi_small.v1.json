@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "status": "CANDIDATE_UNAPPROVED",
+  "config": {
+    "dataset_id": "ibm-aml-hi-small-v8",
+    "source_file_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+    "expected_source_rows": 5078345,
+    "validation_windows": [["2022-09-07", "2022-09-08"], ["2022-09-09", "2022-09-10"], ["2022-09-11", "2022-09-12"], ["2022-09-13", "2022-09-14"], ["2022-09-15", "2022-09-16"]],
+    "holdout_window": ["2022-09-17", "2022-09-18"],
+    "gap_buckets": 0,
+    "max_inner_stop_buckets": 3,
+    "execution_approved": false
+  }
+}

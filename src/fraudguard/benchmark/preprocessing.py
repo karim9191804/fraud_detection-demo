@@ -1,8 +1,10 @@
 """Fold-local deterministic preprocessing; validation and holdout are transform-only."""
 
 import hashlib
+import itertools
 import math
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -124,13 +126,18 @@ def fit_for_fold(fold: BenchmarkFold,
     return FittedPreprocessor(fold.train_rows, tuple(columns))
 
 
-def fit_for_fold_indexed(fold: BenchmarkFold, store: "IndexedFeatureStore",
-                         config: PreprocessConfig, *, temp_directory: Path | None = None
+def fit_for_fold_indexed(fold: BenchmarkFold | None, store: "IndexedFeatureStore",
+                         config: PreprocessConfig, *, temp_directory: Path | None = None,
+                         source_rows: Iterable[int] | None = None
                          ) -> FittedPreprocessor:
     """Fit exact medians/vocabulary from training rows using disk-spooled values."""
-    if not fold.train_rows:
+    if (fold is None) == (source_rows is None):
+        raise ValueError("Exactly one training row source is required")
+    rows = iter(fold.train_rows if fold is not None else source_rows)
+    first_row = next(rows, None)
+    if first_row is None:
         raise ValueError("Training features unavailable")
-    source_names = tuple(name for name, _ in store.get(fold.train_rows[0]))
+    source_names = tuple(name for name, _ in store.get(first_row))
     if len(source_names) != len(set(source_names)):
         raise ValueError("Duplicate training feature names")
     names = config.selected_features or source_names
@@ -149,7 +156,7 @@ def fit_for_fold_indexed(fold: BenchmarkFold, store: "IndexedFeatureStore",
             counts = [0] * len(names)
             means = [0.0] * len(names)
             m2_values = [0.0] * len(names)
-            for source_row in fold.train_rows:
+            for source_row in itertools.chain((first_row,), rows):
                 values = store.get(source_row)
                 if tuple(name for name, _ in values) != source_names:
                     raise ValueError("Inconsistent training feature schema")
@@ -199,9 +206,18 @@ def fit_for_fold_indexed(fold: BenchmarkFold, store: "IndexedFeatureStore",
                         "ORDER BY category", (index,),
                     ))
                     columns.append(CategoricalColumn(name, categories))
-            return FittedPreprocessor(fold.train_rows, tuple(columns))
+            return FittedPreprocessor(fold.train_rows if fold is not None else (),
+                                      tuple(columns))
         finally:
             db.close()
+
+
+def fit_for_rows_indexed(source_rows: Iterable[int], store: "IndexedFeatureStore",
+                         config: PreprocessConfig, *, temp_directory: Path | None = None
+                         ) -> FittedPreprocessor:
+    """Fit a one-pass disk-backed partition without materializing source-row IDs."""
+    return fit_for_fold_indexed(None, store, config, temp_directory=temp_directory,
+                                source_rows=source_rows)
 
 
 def select_training_rows(fold: BenchmarkFold, labels_by_row: dict[int, int],

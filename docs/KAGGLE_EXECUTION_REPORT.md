@@ -1,0 +1,7 @@
+# Kaggle execution verification status
+
+No Kaggle notebook was uploaded, executed or published in Increment 7B.2 Phase A. There is no Kaggle run URL, runtime manifest, accelerator confirmation, model artifact or Kaggle performance result. The existing Kaggle CLI 2.2.5 fetched **metadata only** for the three selected datasets into ignored `data/metadata7b2/`; no additional raw dataset was downloaded. These metadata responses did not independently expose the immutable dataset version numbers, so the versioned local manifests still require owner review at execution time.
+
+The three regenerated notebooks run in `PREFLIGHT_ONLY` by default. To execute after separate owner/legal approval, the owner must provide a private Kaggle repository checkout at the reviewed immutable commit, the exact source input, an external dataset-specific approval JSON and its independently supplied SHA-256, plus a private output path. The notebook prints runtime and dependency details, and the shared runner verifies Git revision, manifest, source SHA, split, model configs and resource budgets. A notebook flag alone cannot authorize fitting. Kaggle session settings, quotas, image versions, network access, privacy and optional GPU support must be checked in the actual owner-controlled runtime before a run is permitted.
+
+[Kaggle notebook documentation](https://www.kaggle.com/docs/notebooks) describes private notebooks and runtime settings, but does not certify the owner account's current quotas. No Kaggle execution claim is made here.

@@ -361,13 +361,10 @@ def test_notebook_templates_are_disabled_and_unexecuted():
             encoding="utf-8"
         ))
         code = "".join("".join(cell["source"]) for cell in notebook["cells"])
-        assert "RUN_TRAINING = False" in code
-        assert "def verified_source_rows" in code
-        assert "git', 'rev-parse', 'HEAD'" in code
-        assert "manifest.license_review != 'APPROVED'" in code
-        assert "sha256_file(source)" in code
-        assert "header != HEADERS[DATASET_ID]" in code
-        assert "iter_adapt_rows(" in code
+        assert "PREFLIGHT_ONLY" in code
+        assert "APPROVED_RESEARCH" in code
+        assert "FRAUDGUARD_APPROVAL_SHA256" in code
+        assert "execute_approved_research" in code
         assert all(cell.get("execution_count") is None and not cell.get("outputs")
                    for cell in notebook["cells"] if cell["cell_type"] == "code")
         assert "kaggle.json" not in code and "PRIVATE KEY" not in code

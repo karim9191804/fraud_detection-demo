@@ -1,0 +1,365 @@
+{
+  "datasets": {
+    "ibm-aml-hi-small-v8": {
+      "expected_source_rows": 5078345,
+      "file_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+      "folds": [
+        {
+          "fit": {
+            "first": "2022-09-01",
+            "last": "2022-09-05",
+            "negative": 2764833,
+            "positive": 1999
+          },
+          "inner_stop": {
+            "first": "2022-09-06",
+            "last": "2022-09-06",
+            "negative": 481558,
+            "positive": 531
+          },
+          "number": 1,
+          "outer_validation": {
+            "first": "2022-09-07",
+            "last": "2022-09-08",
+            "negative": 964488,
+            "positive": 1036
+          }
+        },
+        {
+          "fit": {
+            "first": "2022-09-01",
+            "last": "2022-09-07",
+            "negative": 3728645,
+            "positive": 3027
+          },
+          "inner_stop": {
+            "first": "2022-09-08",
+            "last": "2022-09-08",
+            "negative": 482234,
+            "positive": 539
+          },
+          "number": 2,
+          "outer_validation": {
+            "first": "2022-09-09",
+            "last": "2022-09-10",
+            "negative": 861836,
+            "positive": 956
+          }
+        },
+        {
+          "fit": {
+            "first": "2022-09-01",
+            "last": "2022-09-09",
+            "negative": 4864832,
+            "positive": 4080
+          },
+          "inner_stop": {
+            "first": "2022-09-10",
+            "last": "2022-09-10",
+            "negative": 207883,
+            "positive": 442
+          },
+          "number": 3,
+          "outer_validation": {
+            "first": "2022-09-11",
+            "last": "2022-09-12",
+            "negative": 275,
+            "positive": 402
+          }
+        },
+        {
+          "fit": {
+            "first": "2022-09-01",
+            "last": "2022-09-11",
+            "negative": 5072879,
+            "positive": 4754
+          },
+          "inner_stop": {
+            "first": "2022-09-12",
+            "last": "2022-09-12",
+            "negative": 111,
+            "positive": 170
+          },
+          "number": 4,
+          "outer_validation": {
+            "first": "2022-09-13",
+            "last": "2022-09-14",
+            "negative": 129,
+            "positive": 176
+          }
+        },
+        {
+          "fit": {
+            "first": "2022-09-01",
+            "last": "2022-09-13",
+            "negative": 5073068,
+            "positive": 5030
+          },
+          "inner_stop": {
+            "first": "2022-09-14",
+            "last": "2022-09-14",
+            "negative": 51,
+            "positive": 70
+          },
+          "number": 5,
+          "outer_validation": {
+            "first": "2022-09-15",
+            "last": "2022-09-16",
+            "negative": 38,
+            "positive": 54
+          }
+        }
+      ],
+      "holdout": {
+        "first": "2022-09-17",
+        "last": "2022-09-18",
+        "negative": 11,
+        "positive": 23,
+        "sealed_for_model_selection": true
+      },
+      "license_review": "PENDING",
+      "window_config_id": "219ceffb501a7948db0f89efb59ea7518140bfb9702a029ee9014adee9c5f352"
+    },
+    "paysim-v2": {
+      "expected_source_rows": 6362620,
+      "file_sha256": "16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b",
+      "folds": [
+        {
+          "fit": {
+            "first": "1",
+            "last": "96",
+            "negative": 1057651,
+            "positive": 1152
+          },
+          "inner_stop": {
+            "first": "97",
+            "last": "107",
+            "negative": 675,
+            "positive": 130
+          },
+          "number": 1,
+          "outer_validation": {
+            "first": "108",
+            "last": "213",
+            "negative": 1714150,
+            "positive": 1127
+          }
+        },
+        {
+          "fit": {
+            "first": "1",
+            "last": "212",
+            "negative": 2757709,
+            "positive": 2401
+          },
+          "inner_stop": {
+            "first": "213",
+            "last": "213",
+            "negative": 14767,
+            "positive": 8
+          },
+          "number": 2,
+          "outer_validation": {
+            "first": "214",
+            "last": "319",
+            "negative": 1612703,
+            "positive": 1186
+          }
+        },
+        {
+          "fit": {
+            "first": "1",
+            "last": "313",
+            "negative": 4384673,
+            "positive": 3531
+          },
+          "inner_stop": {
+            "first": "314",
+            "last": "319",
+            "negative": 506,
+            "positive": 64
+          },
+          "number": 3,
+          "outer_validation": {
+            "first": "320",
+            "last": "425",
+            "negative": 1606425,
+            "positive": 1218
+          }
+        },
+        {
+          "fit": {
+            "first": "1",
+            "last": "422",
+            "negative": 5990844,
+            "positive": 4765
+          },
+          "inner_stop": {
+            "first": "423",
+            "last": "425",
+            "negative": 760,
+            "positive": 48
+          },
+          "number": 4,
+          "outer_validation": {
+            "first": "426",
+            "last": "531",
+            "negative": 120656,
+            "positive": 1092
+          }
+        },
+        {
+          "fit": {
+            "first": "1",
+            "last": "530",
+            "negative": 6112024,
+            "positive": 5891
+          },
+          "inner_stop": {
+            "first": "531",
+            "last": "531",
+            "negative": 236,
+            "positive": 14
+          },
+          "number": 5,
+          "outer_validation": {
+            "first": "532",
+            "last": "637",
+            "negative": 157311,
+            "positive": 1122
+          }
+        }
+      ],
+      "holdout": {
+        "first": "638",
+        "last": "743",
+        "negative": 84836,
+        "positive": 1186,
+        "sealed_for_model_selection": true
+      },
+      "license_review": "PENDING",
+      "window_config_id": "9659fe28a1023be7c9292a6ecf654af45cb815643ff9e90a5430655d95a0af6b"
+    },
+    "ulb-creditcard-v3": {
+      "expected_source_rows": 284807,
+      "file_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+      "folds": [
+        {
+          "fit": {
+            "first": "0",
+            "last": "10",
+            "negative": 38781,
+            "positive": 103
+          },
+          "inner_stop": {
+            "first": "11",
+            "last": "11",
+            "negative": 8474,
+            "positive": 43
+          },
+          "number": 1,
+          "outer_validation": {
+            "first": "12",
+            "last": "17",
+            "negative": 46779,
+            "positive": 71
+          }
+        },
+        {
+          "fit": {
+            "first": "0",
+            "last": "16",
+            "negative": 86164,
+            "positive": 205
+          },
+          "inner_stop": {
+            "first": "17",
+            "last": "17",
+            "negative": 7870,
+            "positive": 12
+          },
+          "number": 2,
+          "outer_validation": {
+            "first": "18",
+            "last": "23",
+            "negative": 50471,
+            "positive": 64
+          }
+        },
+        {
+          "fit": {
+            "first": "0",
+            "last": "22",
+            "negative": 138440,
+            "positive": 264
+          },
+          "inner_stop": {
+            "first": "23",
+            "last": "23",
+            "negative": 6065,
+            "positive": 17
+          },
+          "number": 3,
+          "outer_validation": {
+            "first": "24",
+            "last": "29",
+            "negative": 11525,
+            "positive": 69
+          }
+        },
+        {
+          "fit": {
+            "first": "0",
+            "last": "27",
+            "negative": 153611,
+            "positive": 333
+          },
+          "inner_stop": {
+            "first": "28",
+            "last": "29",
+            "negative": 2419,
+            "positive": 17
+          },
+          "number": 4,
+          "outer_validation": {
+            "first": "30",
+            "last": "35",
+            "negative": 35824,
+            "positive": 27
+          }
+        },
+        {
+          "fit": {
+            "first": "0",
+            "last": "34",
+            "negative": 183525,
+            "positive": 367
+          },
+          "inner_stop": {
+            "first": "35",
+            "last": "35",
+            "negative": 8329,
+            "positive": 10
+          },
+          "number": 5,
+          "outer_validation": {
+            "first": "36",
+            "last": "41",
+            "negative": 49522,
+            "positive": 63
+          }
+        }
+      ],
+      "holdout": {
+        "first": "42",
+        "last": "47",
+        "negative": 42939,
+        "positive": 52,
+        "sealed_for_model_selection": true
+      },
+      "license_review": "PENDING",
+      "window_config_id": "a700e1ca76c406e1a0b9b959f95ce5b45283e05a428fc54777cbb90c5472711a"
+    }
+  },
+  "status": "AGGREGATE_PREFLIGHT_ONLY_NOT_EXECUTION_APPROVAL"
+}

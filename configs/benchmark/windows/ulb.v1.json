@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "status": "CANDIDATE_UNAPPROVED",
+  "config": {
+    "dataset_id": "ulb-creditcard-v3",
+    "source_file_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+    "expected_source_rows": 284807,
+    "validation_windows": [[12, 17], [18, 23], [24, 29], [30, 35], [36, 41]],
+    "holdout_window": [42, 47],
+    "gap_buckets": 0,
+    "max_inner_stop_buckets": 3,
+    "execution_approved": false
+  }
+}

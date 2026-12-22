@@ -1,0 +1,198 @@
+"""Optional native XGBoost/LightGBM fit worker for approved research runs."""
+
+import importlib.metadata
+import json
+import math
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+from fraudguard.benchmark.metrics import evaluate_binary
+
+
+@dataclass(frozen=True)
+class NativeFitRequest:
+    family: Literal["xgboost", "lightgbm"]
+    device: Literal["cpu", "gpu"]
+    seed: int
+    workers: int
+    rounds: int
+    early_stopping_rounds: int
+    class_weight_ratio: float
+    feature_names: tuple[str, ...]
+    train_x: Path
+    train_y: Path
+    early_x: Path
+    early_y: Path
+    validation_x: Path
+    validation_y: Path
+    model_path: Path
+    result_path: Path
+    hyperparameters: dict[str, float | int] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if (self.family not in ("xgboost", "lightgbm")
+            or self.device not in ("cpu", "gpu")
+            or type(self.seed) is not int or self.seed < 0
+            or type(self.workers) is not int or not 1 <= self.workers <= 8
+            or type(self.rounds) is not int or not 2 <= self.rounds <= 10000
+            or type(self.early_stopping_rounds) is not int
+            or not 1 <= self.early_stopping_rounds < self.rounds
+            or not math.isfinite(self.class_weight_ratio) or self.class_weight_ratio <= 0
+            or not self.feature_names or len(set(self.feature_names)) != len(self.feature_names)
+            or any(not name or name in {"Class", "isFraud", "Is Laundering"}
+                   for name in self.feature_names)):
+            raise ValueError("Invalid native fit request")
+        allowed = ({"max_depth", "learning_rate", "min_child_weight", "subsample",
+                    "colsample_bytree", "reg_alpha", "reg_lambda"}
+                   if self.family == "xgboost" else
+                   {"num_leaves", "max_depth", "learning_rate", "min_child_samples",
+                    "feature_fraction", "bagging_fraction", "reg_alpha", "reg_lambda"})
+        if set(self.hyperparameters) - allowed:
+            raise ValueError("Unsupported native hyperparameter")
+        for name, value in self.hyperparameters.items():
+            if (isinstance(value, bool) or not isinstance(value, int | float)
+                or not math.isfinite(value)):
+                raise ValueError("Invalid native hyperparameter value")
+            if name in {"max_depth", "num_leaves", "min_child_samples"}:
+                if type(value) is not int or not 1 <= value <= 1024:
+                    raise ValueError("Invalid tree size")
+            elif name in {"learning_rate", "subsample", "colsample_bytree",
+                          "feature_fraction", "bagging_fraction"}:
+                if not 0 < value <= 1:
+                    raise ValueError("Invalid boosting fraction")
+            elif not 0 <= value <= 10000:
+                raise ValueError("Invalid regularization or child weight")
+
+
+def _load_matrix(path: Path, *, columns: int):
+    import numpy as np
+
+    matrix = np.load(path, mmap_mode="r", allow_pickle=False)
+    if matrix.ndim != 2 or matrix.shape[1] != columns or not np.isfinite(matrix).all():
+        raise ValueError("Invalid or non-finite model matrix")
+    return matrix
+
+
+def _load_labels(path: Path, *, rows: int):
+    import numpy as np
+
+    labels = np.load(path, mmap_mode="r", allow_pickle=False)
+    if (labels.ndim != 1 or labels.shape[0] != rows
+        or not np.isin(labels, [0, 1]).all()):
+        raise ValueError("Invalid model labels")
+    return labels
+
+
+def fit_native(request: NativeFitRequest) -> dict:
+    """Fit on train, stop on inner chronology, evaluate outer validation only."""
+    import numpy as np
+
+    print(f"native fit started: {request.family}", flush=True)
+
+    columns = len(request.feature_names)
+    train_x = _load_matrix(request.train_x, columns=columns)
+    early_x = _load_matrix(request.early_x, columns=columns)
+    validation_x = _load_matrix(request.validation_x, columns=columns)
+    train_y = _load_labels(request.train_y, rows=len(train_x))
+    early_y = _load_labels(request.early_y, rows=len(early_x))
+    validation_y = _load_labels(request.validation_y, rows=len(validation_x))
+    if (len(train_x) == 0 or len(early_x) == 0 or len(validation_x) == 0
+        or set(int(value) for value in train_y) != {0, 1}
+        or set(int(value) for value in early_y) != {0, 1}
+        or set(int(value) for value in validation_y) != {0, 1}):
+        raise ValueError("Chronological train, inner stop and outer validation need both classes")
+    if request.model_path.exists() or request.result_path.exists():
+        raise ValueError("Native artifacts require new private paths")
+    native_names = [f"f{index}" for index in range(columns)]
+
+    if request.family == "xgboost":
+        import xgboost as xgb
+
+        params = {"objective": "binary:logistic", "eval_metric": "logloss",
+                  "tree_method": "hist", "device": "cuda" if request.device == "gpu" else "cpu",
+                  "seed": request.seed, "nthread": request.workers,
+                  "scale_pos_weight": request.class_weight_ratio,
+                  **request.hyperparameters}
+        model = xgb.train(params, xgb.DMatrix(train_x, label=train_y,
+                                              feature_names=native_names),
+                          num_boost_round=request.rounds,
+                          evals=[(xgb.DMatrix(early_x, label=early_y,
+                                              feature_names=native_names),
+                                  "inner_stop")],
+                          early_stopping_rounds=request.early_stopping_rounds,
+                          verbose_eval=False)
+        print("native fit completed: xgboost", flush=True)
+        best_iteration = int(model.best_iteration) + 1
+        outer = xgb.DMatrix(validation_x, feature_names=native_names)
+        probabilities = model.predict(outer, iteration_range=(0, best_iteration))
+        model.save_model(request.model_path)
+        loaded = xgb.Booster(model_file=str(request.model_path))
+        reloaded = loaded.predict(outer, iteration_range=(0, best_iteration))
+    else:
+        import lightgbm as lgb
+
+        params = {"objective": "binary", "metric": "binary_logloss",
+                  "device_type": "gpu" if request.device == "gpu" else "cpu",
+                  "seed": request.seed, "num_threads": request.workers,
+                  "scale_pos_weight": request.class_weight_ratio,
+                  "verbosity": -1, "deterministic": request.device == "cpu",
+                  **request.hyperparameters}
+        model = lgb.train(params, lgb.Dataset(train_x, label=train_y,
+                                              feature_name=native_names),
+                          num_boost_round=request.rounds,
+                          valid_sets=[lgb.Dataset(early_x, label=early_y,
+                                                  reference=None,
+                                                  feature_name=native_names)],
+                          valid_names=["inner_stop"],
+                          callbacks=[lgb.early_stopping(request.early_stopping_rounds,
+                                                        verbose=False)])
+        print("native fit completed: lightgbm", flush=True)
+        best_iteration = int(model.best_iteration)
+        probabilities = model.predict(validation_x, num_iteration=best_iteration)
+        model.save_model(str(request.model_path), num_iteration=best_iteration)
+        loaded = lgb.Booster(model_file=str(request.model_path))
+        reloaded = loaded.predict(validation_x, num_iteration=best_iteration)
+
+    probabilities = np.asarray(probabilities, dtype="float64")
+    reloaded = np.asarray(reloaded, dtype="float64")
+    if (probabilities.shape != (len(validation_x),)
+        or not np.isfinite(probabilities).all()
+        or not ((probabilities >= 0) & (probabilities <= 1)).all()
+        or not np.allclose(probabilities, reloaded, atol=1e-8, rtol=0)):
+        request.model_path.unlink(missing_ok=True)
+        raise RuntimeError("Invalid probability or artifact reload parity")
+    scores = tuple(float(value) for value in probabilities)
+    report = {
+        "family": request.family,
+        "device_requested": request.device,
+        "device_used": request.device,
+        "class_order": (0, 1),
+        "best_iteration": best_iteration,
+        "feature_names": request.feature_names,
+        "validation_probabilities": scores,
+        "validation_metrics": evaluate_binary(
+            tuple(int(value) for value in validation_y), scores),
+        "reload_max_abs_error": float(np.max(np.abs(probabilities - reloaded))),
+        "library_version": importlib.metadata.version(request.family),
+        "numpy_version": np.__version__,
+        "model_bytes": request.model_path.stat().st_size,
+        "hyperparameters": request.hyperparameters,
+    }
+    request.result_path.write_text(json.dumps(report, sort_keys=True, indent=2),
+                                   encoding="utf-8")
+    return report
+
+
+def _main() -> None:
+    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    for key in ("train_x", "train_y", "early_x", "early_y", "validation_x",
+                "validation_y", "model_path", "result_path"):
+        payload[key] = Path(payload[key])
+    payload["feature_names"] = tuple(payload["feature_names"])
+    fit_native(NativeFitRequest(**payload))
+
+
+if __name__ == "__main__":
+    _main()
