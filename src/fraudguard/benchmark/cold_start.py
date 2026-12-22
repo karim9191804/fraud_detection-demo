@@ -76,19 +76,46 @@ class TrainingHistoryIndex:
         if (target.dataset_id != self.dataset_id
             or target.source_file_sha256 != self.source_file_sha256):
             raise ValueError("Cold Start target provenance mismatch")
+        return self.classify_identity(target.time_bin, target.grouping_ids)
+
+    @classmethod
+    def from_indexed_metadata(cls, dataset_id: str, source_file_sha256: str,
+                              training: Iterable[
+                                  tuple[int, TimeBin, int, tuple[str, ...]]
+                              ]) -> "TrainingHistoryIndex":
+        """Build first-seen history from the training partition only."""
+        if dataset_id not in {"paysim-v2", "ulb-creditcard-v3", "ibm-aml-hi-small-v8"}:
+            raise ValueError("Unsupported benchmark dataset")
+        origin: dict[str, TimeBin] = {}
+        destination: dict[str, TimeBin] = {}
+        bins: set[TimeBin] = set()
+        for _, time_bin, _, grouping in training:
+            bins.add(time_bin)
+            if grouping:
+                if grouping[0] not in origin or time_bin < origin[grouping[0]]:
+                    origin[grouping[0]] = time_bin
+                if grouping[1] not in destination or time_bin < destination[grouping[1]]:
+                    destination[grouping[1]] = time_bin
+        return cls(dataset_id, source_file_sha256, origin, destination, tuple(sorted(bins)))
+
+    def classify_identity(self, time_bin: TimeBin,
+                          grouping_ids: tuple[str, ...]) -> ColdStartAssessment:
+        """Classify an indexed row without reconstructing its source predictors."""
         if self.dataset_id == "ulb-creditcard-v3":
             return ColdStartAssessment(("ACCOUNT_CUSTOMER_COLD_START_UNSUPPORTED",),
                                        "UNSUPPORTED", False)
-        prior_bins = bisect_left(self.observed_bins, target.time_bin)
+        if len(grouping_ids) != 2:
+            raise ValueError("Supported Cold Start identity requires two source IDs")
+        prior_bins = bisect_left(self.observed_bins, time_bin)
         status = ("MISSING" if prior_bins == 0 else
                   "LIMITED" if prior_bins < 3 else "OBSERVED")
         cohorts = {"BANK_NEWNESS_UNVERIFIED"}
-        origin_time = self.origin_first.get(target.grouping_ids[0])
-        destination_time = self.destination_first.get(target.grouping_ids[1])
+        origin_time = self.origin_first.get(grouping_ids[0])
+        destination_time = self.destination_first.get(grouping_ids[1])
         cohorts.add("ACCOUNT_KNOWN_IN_TRAINING" if origin_time is not None
-                    and origin_time < target.time_bin else "ACCOUNT_UNSEEN_IN_TRAINING")
+                    and origin_time < time_bin else "ACCOUNT_UNSEEN_IN_TRAINING")
         cohorts.add("COUNTERPARTY_OBSERVED_IN_TRAINING" if destination_time is not None
-                    and destination_time < target.time_bin
+                    and destination_time < time_bin
                     else "COUNTERPARTY_UNSEEN_IN_TRAINING")
         if status == "MISSING":
             cohorts.add("OBSERVABLE_HISTORY_MISSING")

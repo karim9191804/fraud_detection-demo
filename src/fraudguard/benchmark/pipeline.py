@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -44,7 +45,8 @@ class BoostingRunConfig(BaseModel):
                    {"n_estimators", "num_leaves", "learning_rate"})
         if set(self.hyperparameters) - allowed:
             raise ValueError("Unsupported boosting hyperparameter")
-        if any(isinstance(value, bool) or value <= 0 or value > 10000
+        if any(isinstance(value, bool) or not math.isfinite(value)
+               or value <= 0 or value > 10000
                for value in self.hyperparameters.values()):
             raise ValueError("Unbounded boosting hyperparameter")
         if any(type(value) is not int or value > 1000 for name, value
@@ -64,7 +66,7 @@ class BoostingRunConfig(BaseModel):
 def library_parameters(config: BoostingRunConfig, *, class_weight_ratio: float
                        ) -> dict[str, object]:
     """Prepare future optional-library parameters without importing or fitting them."""
-    if class_weight_ratio <= 0:
+    if not math.isfinite(class_weight_ratio) or class_weight_ratio <= 0:
         raise ValueError("Class weight must come from supported training labels")
     common: dict[str, object] = {**config.hyperparameters, "random_state": config.seed,
                                  "n_jobs": config.max_workers,

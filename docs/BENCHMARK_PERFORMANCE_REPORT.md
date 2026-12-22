@@ -25,3 +25,5 @@ After registering accepted and excluded identities in one SQLite primary-key tab
 | Stream | 4,000 | 4.788764 | 329,334 |
 
 The new identity registration uses one indexed insertion per input row, with a keyed lookup only on collision. It does not scan prior source rows. The exclusions and complete-stream receipt add bounded indexed work, but this probe measures the feature stream alone; full ingestion, source file I/O, process RSS and scratch-disk usage remain unmeasured.
+
+Increment 7B.2 has measured **small synthetic** native model-worker process-tree RSS and elapsed time in `REAL_ESTIMATOR_VALIDATION_REPORT.md`. These numbers include native XGBoost/LightGBM libraries but do not cover full PaySim/ULB/IBM feature-store construction, complete fold matrices or Kaggle. No public-dataset throughput, peak memory or scratch-disk claim is made.

@@ -8,6 +8,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from typing import TypeAlias
 
 from fraudguard.benchmark.contracts import HEADERS, ExcludedRow, Value
 from fraudguard.benchmark.scalable import (
@@ -15,6 +16,41 @@ from fraudguard.benchmark.scalable import (
     ScalableFeatureConfig,
     iter_feature_rows,
 )
+
+Bucket: TypeAlias = int | str
+
+
+@dataclass(frozen=True)
+class ClassSupport:
+    positive: int
+    negative: int
+
+    def __post_init__(self) -> None:
+        if (type(self.positive) is not int or type(self.negative) is not int
+            or self.positive < 0 or self.negative < 0):
+            raise ValueError("Invalid source class support")
+
+    @property
+    def total(self) -> int:
+        return self.positive + self.negative
+
+    @property
+    def has_both_classes(self) -> bool:
+        return self.positive > 0 and self.negative > 0
+
+
+@dataclass(frozen=True)
+class BucketSupport:
+    bucket: Bucket
+    classes: ClassSupport
+
+
+def _bucket(dataset_id: str, time_bin: int | Decimal | str) -> Bucket:
+    if dataset_id == "ulb-creditcard-v3":
+        return int(time_bin // 3600)
+    if dataset_id == "ibm-aml-hi-small-v8":
+        return str(time_bin)[:10]
+    return int(time_bin)
 
 
 @dataclass(frozen=True)
@@ -67,6 +103,11 @@ class IndexedFeatureStore:
                          "(source_row INTEGER PRIMARY KEY, reason TEXT NOT NULL)")
         self._db.execute("CREATE TABLE source_provenance "
                          "(dataset_id TEXT NOT NULL, source_sha256 TEXT NOT NULL)")
+        self._db.execute("CREATE TABLE record_meta ("
+                         "source_row INTEGER PRIMARY KEY, source_bin TEXT NOT NULL, "
+                         "bucket, label INTEGER NOT NULL, origin TEXT, destination TEXT, "
+                         "ingest_order INTEGER NOT NULL UNIQUE)")
+        self._db.execute("CREATE INDEX record_bucket ON record_meta(bucket, ingest_order)")
         self._db.execute("INSERT INTO source_provenance VALUES (?, ?)",
                          (dataset_id, source_file_sha256))
 
@@ -113,7 +154,7 @@ class IndexedFeatureStore:
 
     def ingest(self, entries: Iterable, config: ScalableFeatureConfig, *,
                expected_source_rows: int,
-               on_excluded=None) -> IngestReceipt:
+               on_excluded=None, temp_directory: Path | None = None) -> IngestReceipt:
         """Publish only after complete consumption and contiguous source-row validation."""
         if (self._closed or self._failed or self._validated
             or config.dataset_id != self.dataset_id
@@ -131,10 +172,19 @@ class IndexedFeatureStore:
         accepted = 0
         try:
             with closing(iter_feature_rows(entries, config,
-                                           on_excluded=record_exclusion)) as stream:
+                                           on_excluded=record_exclusion,
+                                           temp_directory=temp_directory)) as stream:
                 for item in stream:
                     self.add(item)
                     record = item.record
+                    self._db.execute(
+                        "INSERT INTO record_meta VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (record.source_row, str(record.time_bin),
+                         _bucket(record.dataset_id, record.time_bin), record.label,
+                         record.grouping_ids[0] if record.grouping_ids else None,
+                         record.grouping_ids[1] if record.grouping_ids else None,
+                         accepted),
+                    )
                     _update_fingerprint(digest, (record.identity, str(record.time_bin),
                                                  record.label), first=accepted == 0)
                     accepted += 1
@@ -179,6 +229,51 @@ class IndexedFeatureStore:
             raise KeyError(f"Feature row {source_row} unavailable")
         return tuple((name, Decimal(value) if kind == "d" else value)
                      for name, kind, value in json.loads(row[0]))
+
+    def bucket_support(self) -> tuple[BucketSupport, ...]:
+        _ = self.receipt
+        return tuple(BucketSupport(bucket, ClassSupport(int(positive),
+                                                       int(total - positive)))
+                     for bucket, total, positive in self._db.execute(
+                         "SELECT bucket, COUNT(*), SUM(label) FROM record_meta "
+                         "GROUP BY bucket ORDER BY bucket"
+                     ))
+
+    def iter_bucket_rows(self, first: Bucket, last: Bucket) -> Iterator[int]:
+        _ = self.receipt
+        for (source_row,) in self._db.execute(
+            "SELECT source_row FROM record_meta WHERE bucket BETWEEN ? AND ? "
+            "ORDER BY ingest_order", (first, last),
+        ):
+            yield int(source_row)
+
+    def label_for_row(self, source_row: int) -> int:
+        _ = self.receipt
+        row = self._db.execute("SELECT label FROM record_meta WHERE source_row=?",
+                               (source_row,)).fetchone()
+        if row is None:
+            raise KeyError("Unvalidated source label")
+        return int(row[0])
+
+    def exclusion_counts(self) -> dict[str, int]:
+        _ = self.receipt
+        return {reason: int(count) for reason, count in self._db.execute(
+            "SELECT reason, COUNT(*) FROM exclusion_row GROUP BY reason ORDER BY reason"
+        )}
+
+    def iter_bucket_metadata(self, first: Bucket, last: Bucket) -> Iterator[
+        tuple[int, int | Decimal | str, int, tuple[str, ...]]
+    ]:
+        _ = self.receipt
+        for row, source_bin, label, origin, destination in self._db.execute(
+            "SELECT source_row, source_bin, label, origin, destination FROM record_meta "
+            "WHERE bucket BETWEEN ? AND ? ORDER BY ingest_order", (first, last),
+        ):
+            time_bin = (int(source_bin) if self.dataset_id == "paysim-v2" else
+                        Decimal(source_bin) if self.dataset_id == "ulb-creditcard-v3"
+                        else source_bin)
+            grouping = (origin, destination) if origin is not None else ()
+            yield int(row), time_bin, int(label), grouping
 
     def iter_batches(self, source_rows: Iterable[int], *, batch_size: int = 1024
                      ) -> Iterator[tuple[tuple[int, tuple[tuple[str, Value], ...]], ...]]:

@@ -417,9 +417,9 @@ def test_kaggle_templates_remain_disabled_and_use_shared_scalable_modules():
             encoding="utf-8"
         ))
         code = "".join("".join(cell["source"]) for cell in notebook["cells"])
-        assert "RUN_TRAINING = False" in code
-        assert "ScalableFeatureConfig, iter_feature_rows" in code
-        assert "load_split_profile" in code and "BoostingRunConfig" in code
+        assert "PREFLIGHT_ONLY" in code
+        assert "FRAUDGUARD_APPROVAL_RECORD" in code
+        assert "execute_approved_research" in code
         assert "kaggle.json" not in code and "PRIVATE KEY" not in code
         assert all(cell.get("execution_count") is None and not cell.get("outputs")
                    for cell in notebook["cells"] if cell["cell_type"] == "code")
