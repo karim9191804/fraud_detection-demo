@@ -1,0 +1,1 @@
+{"version":"1","dataset_id":"ibm-aml-hi-small-v8","model_family":"lightgbm","device":"cpu","seed":17,"max_workers":2,"max_training_seconds":900,"max_trials":20,"early_stopping_rounds":30,"class_weight":"training_ratio","primary_metric":"average_precision","run_mode":"DISABLED","hyperparameters":{"n_estimators":500,"num_leaves":31,"learning_rate":0.05}}

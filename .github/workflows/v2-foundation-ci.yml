@@ -27,7 +27,7 @@ jobs:
       - name: Verify installed dependencies
         run: python -m pip check
       - name: Lint V2
-        run: python -m ruff check src/fraudguard tests/v2_foundation tests/v2_contract tests/v2_features tests/v2_evaluation tests/v2_banking tests/v2_mapping tests/v2_datasets tests/v2_benchmark scripts/build_increment6_artifacts.py scripts/profile_increment6_data.py scripts/analyze_increment6_temporal.py scripts/build_increment7a_registry.py scripts/build_increment7a_notebooks.py
+        run: python -m ruff check src/fraudguard tests/v2_foundation tests/v2_contract tests/v2_features tests/v2_evaluation tests/v2_banking tests/v2_mapping tests/v2_datasets tests/v2_benchmark scripts/build_increment6_artifacts.py scripts/profile_increment6_data.py scripts/analyze_increment6_temporal.py scripts/build_increment7a_registry.py scripts/build_increment7a_notebooks.py scripts/benchmark_increment7b1_synthetic.py
       - name: Test V2
         run: python -m pytest tests/v2_foundation tests/v2_contract tests/v2_features tests/v2_evaluation tests/v2_banking tests/v2_mapping tests/v2_datasets tests/v2_benchmark -q
       - name: Compile V2

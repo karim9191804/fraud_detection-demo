@@ -3,6 +3,7 @@
 import hashlib
 import json
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Literal
 
 from fraudguard.benchmark.contracts import BenchmarkRecord, ExcludedRow, TimeBin
@@ -68,6 +69,32 @@ class BenchmarkManifest:
     holdout_last_bin: TimeBin
     excluded_rows: tuple[ExcludedRow, ...]
     chronology_policy: str = "SOURCE_TIME_BINS_NO_FABRICATED_UTC"
+
+
+@dataclass(frozen=True)
+class VersionedSplitProfile:
+    version: str
+    config: BenchmarkSplitConfig
+    source_window_status: str
+    execution_approved: bool
+
+
+def load_split_profile(path: Path) -> VersionedSplitProfile:
+    """Load a versioned candidate policy; no source window is approved in 7B.1."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if (set(payload) != {"version", "config", "source_window_status",
+                         "execution_approved"}
+        or payload["version"] != "1"
+        or payload["source_window_status"] != "UNCONFIGURED"
+        or payload["execution_approved"] is not False
+        or not isinstance(payload["config"], dict)):
+        raise ValueError("Unapproved or invalid temporal split profile")
+    if set(payload["config"]) != set(BenchmarkSplitConfig.__dataclass_fields__):
+        raise ValueError("Incomplete temporal split configuration")
+    config = BenchmarkSplitConfig(**payload["config"])
+    if config.folds != 5 or not config.require_both_classes:
+        raise ValueError("Candidate split must request five supported folds")
+    return VersionedSplitProfile("1", config, "UNCONFIGURED", False)
 
 
 def split_benchmark(records: tuple[BenchmarkRecord, ...],

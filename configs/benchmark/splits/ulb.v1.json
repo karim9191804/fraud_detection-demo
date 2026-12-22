@@ -1,0 +1,17 @@
+{
+  "version": "1",
+  "config": {
+    "dataset_id": "ulb-creditcard-v3",
+    "mode": "expanding",
+    "folds": 5,
+    "min_train_bins": 2,
+    "validation_bins": 1,
+    "gap_bins": 0,
+    "holdout_bins": 1,
+    "rolling_train_bins": null,
+    "require_both_classes": true,
+    "seed": 17
+  },
+  "source_window_status": "UNCONFIGURED",
+  "execution_approved": false
+}
