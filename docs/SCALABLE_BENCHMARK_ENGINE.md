@@ -4,7 +4,7 @@
 
 ## Ordering, history and provenance
 
-The source adapter emits `BenchmarkRecord` or `ExcludedRow`. Invalid rows require an explicit `on_excluded` sink; accepted and excluded source-row identities cannot conflict. One execution is scoped to an exact dataset ID and source-file SHA-256. Duplicate source rows and mixed files fail closed.
+The source adapter emits `BenchmarkRecord` or `ExcludedRow`. Invalid rows require an explicit `on_excluded` sink; accepted and excluded source-row identities cannot conflict. One execution is scoped to an exact dataset ID and source-file SHA-256. Duplicate source rows and mixed files fail closed. A single SQLite primary-key table registers each source row and its accepted/excluded disposition **before sorting or emission**; either arrival order fails on a contradiction, including ordered input.
 
 If source ordering is unverified, records are sorted in bounded JSONL runs by `(source_time_bin, source_row)` and merged with a bounded fan-in. The configuration caps a run at 100,000 records and open runs at 32. The temporary files contain source-derived data and must live in a private, ignored local scratch directory. If ordering is certified, `source_is_ordered=True` still checks monotonic order and rejects a violation.
 
@@ -15,5 +15,7 @@ For `N` rows, external ordering is `O(N log N)` comparisons/I/O; historical aggr
 ## Fold preparation
 
 `IndexedFeatureStore` writes ordered feature values under source-row primary keys and reads bounded batches. `fit_for_fold_indexed` scans only `fold.train_rows`, spools numeric values and category vocabulary to temporary SQLite, then fits an exact median, deterministic category order and optional scaling. Validation and holdout remain transform-only. It preserves the `FittedPreprocessor` ordered transformed schema for later artifact metadata and explanations. The in-memory `fit_for_fold` compatibility path now retains row references instead of copying every row into a dictionary, but it is not the full-data execution path.
+
+`IndexedFeatureStore.ingest` is the validated publication path: it fully consumes the source iterator, verifies the independently supplied expected physical row count and contiguous source-row IDs (accepted plus excluded), fingerprints accepted rows and recorded exclusion reasons, and issues an `IngestReceipt` only after success. A failed, interrupted or manually incomplete build cannot produce a receipt and its SQLite file is deleted on close. `plan_experiment` requires the completed receipt to match the temporal manifest's dataset/file identity, accepted-row fingerprint and exclusions before producing a training plan. The legacy `split_benchmark` may still build diagnostic partitions from supplied tuples, but those alone are not a validated 7B.1 training plan. The expected count must come from a verified full-file profile and byte hash; a caller-supplied truncated count is not independent evidence of completeness.
 
 The temporary store and optional native model matrices still require measured disk, RAM, runtime and cleanup budgets. SQLite native/page-cache allocations are not represented by Python `tracemalloc` results. The 7B.1 tests establish small synthetic parity and invariance; no full selected dataset has been processed by this engine and no performance claim for Kaggle is implied.

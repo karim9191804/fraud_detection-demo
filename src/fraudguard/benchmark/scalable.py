@@ -164,23 +164,36 @@ def iter_feature_rows(
             db.execute("PRAGMA synchronous=OFF")
             db.execute("CREATE TABLE entity_count (role TEXT, entity TEXT, n INTEGER, "
                        "PRIMARY KEY (role, entity))")
+            db.execute("CREATE TABLE input_row (source_row INTEGER PRIMARY KEY, "
+                       "disposition TEXT NOT NULL)")
             db.execute("CREATE TABLE seen_row (source_row INTEGER PRIMARY KEY)")
-            db.execute("CREATE TABLE excluded_row (source_row INTEGER PRIMARY KEY)")
 
             def accepted() -> Iterator[BenchmarkRecord]:
                 for entry in entries:
                     if (entry.dataset_id != config.dataset_id
                         or entry.source_file_sha256 != config.source_file_sha256):
                         raise ValueError("Mixed dataset or source-file identity")
+                    disposition = ("excluded" if isinstance(entry, ExcludedRow)
+                                   else "accepted")
                     if isinstance(entry, ExcludedRow):
                         if on_excluded is None:
                             raise ValueError("Invalid rows require an explicit exclusion sink")
                         if entry.source_row < 2 or not entry.reason:
                             raise ValueError("Invalid exclusion provenance")
-                        try:
-                            db.execute("INSERT INTO excluded_row VALUES (?)", (entry.source_row,))
-                        except sqlite3.IntegrityError as error:
-                            raise ValueError("Duplicate excluded source row") from error
+                    try:
+                        db.execute("INSERT INTO input_row VALUES (?, ?)",
+                                   (entry.source_row, disposition))
+                    except sqlite3.IntegrityError as error:
+                        previous = db.execute(
+                            "SELECT disposition FROM input_row WHERE source_row=?",
+                            (entry.source_row,),
+                        ).fetchone()[0]
+                        if previous != disposition:
+                            raise ValueError(
+                                "Accepted row contradicts excluded source row"
+                            ) from error
+                        raise ValueError(f"Duplicate {disposition} source row") from error
+                    if disposition == "excluded":
                         on_excluded(entry)
                     else:
                         yield entry
@@ -198,9 +211,6 @@ def iter_feature_rows(
                 if current_bin is not None and record.time_bin != current_bin:
                     _commit_bin(db, origin, destination)
                 current_bin = record.time_bin
-                if db.execute("SELECT 1 FROM excluded_row WHERE source_row=?",
-                              (record.source_row,)).fetchone():
-                    raise ValueError("Accepted row contradicts excluded source row")
                 try:
                     db.execute("INSERT INTO seen_row VALUES (?)", (record.source_row,))
                 except sqlite3.IntegrityError as error:

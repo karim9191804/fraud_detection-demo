@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from fraudguard.benchmark.contracts import Value
 from fraudguard.benchmark.features import FEATURE_SETS
+from fraudguard.benchmark.indexed_store import IngestReceipt, fingerprint_exclusions
 from fraudguard.benchmark.metrics import evaluate_binary
 from fraudguard.benchmark.preprocessing import (
     FittedPreprocessor,
@@ -105,6 +106,7 @@ class ExperimentPlan:
     feature_set_id: str
     split_config_id: str
     model_config_id: str
+    exclusion_fingerprint: str
     folds: tuple[FoldFitPlan, ...]
     holdout_rows: tuple[int, ...]
     primary_metric: str = "average_precision"
@@ -112,7 +114,16 @@ class ExperimentPlan:
 
 
 def plan_experiment(manifest: BenchmarkManifest, config: BoostingRunConfig,
-                    labels_by_row: dict[int, int]) -> ExperimentPlan:
+                    labels_by_row: dict[int, int], *,
+                    receipt: IngestReceipt) -> ExperimentPlan:
+    if (not receipt.completed or receipt.dataset_id != manifest.dataset_id
+        or receipt.source_file_sha256 != manifest.source_file_sha256
+        or receipt.accepted_rows != len(manifest.ordered_source_rows)
+        or receipt.excluded_rows != len(manifest.excluded_rows)
+        or receipt.expected_source_rows != receipt.accepted_rows + receipt.excluded_rows
+        or receipt.record_fingerprint != manifest.record_fingerprint
+        or receipt.exclusion_fingerprint != fingerprint_exclusions(manifest.excluded_rows)):
+        raise ValueError("Training plan requires a complete validated source receipt")
     if (manifest.dataset_id != config.dataset_id or len(manifest.folds) != 5
         or manifest.source_file_sha256 == ""
         or len(set(manifest.holdout_rows)) != len(manifest.holdout_rows)):
@@ -135,14 +146,16 @@ def plan_experiment(manifest: BenchmarkManifest, config: BoostingRunConfig,
         ratio = (negatives / positives if config.class_weight == "training_ratio" else 1.0)
         plans.append(FoldFitPlan(fold.number, fold.train_rows, fold.validation_rows,
                                  ratio, config.early_stopping_rounds))
-    payload = (manifest.record_fingerprint, manifest.config_id, config.identity,
+    payload = (manifest.record_fingerprint, receipt.exclusion_fingerprint,
+               manifest.config_id, config.identity,
                tuple((item.number, item.train_rows, item.validation_rows,
                       item.class_weight_ratio) for item in plans))
     identity = hashlib.sha256(json.dumps(payload, sort_keys=True,
                                          separators=(",", ":")).encode()).hexdigest()
     return ExperimentPlan(identity, config.dataset_id, manifest.source_file_sha256,
                           FEATURE_SETS[config.dataset_id], manifest.config_id,
-                          config.identity, tuple(plans), manifest.holdout_rows)
+                          config.identity, receipt.exclusion_fingerprint,
+                          tuple(plans), manifest.holdout_rows)
 
 
 class SyntheticEstimator(Protocol):

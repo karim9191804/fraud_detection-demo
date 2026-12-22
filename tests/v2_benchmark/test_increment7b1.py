@@ -34,6 +34,15 @@ ROOT = Path(__file__).parents[2]
 HASH = "a" * 64
 
 
+def _validated_receipt(tmp_path, records):
+    path = tmp_path / "receipt.sqlite3"
+    with IndexedFeatureStore(path, records[0].dataset_id, HASH) as store:
+        receipt = store.ingest(records, ScalableFeatureConfig(records[0].dataset_id, HASH),
+                               expected_source_rows=len(records))
+    assert path.exists()
+    return receipt
+
+
 def _paysim(step: int, row: int, origin: str = "A", destination: str = "B"):
     values = (str(step), "TRANSFER", "10.00", origin, "0", "0", destination,
               "0", "0", str(row % 2), "0")
@@ -108,6 +117,107 @@ def test_future_invariance_order_guard_and_explicit_exclusions():
         tuple(iter_feature_rows((earlier[0], earlier[0]), config))
 
 
+@pytest.mark.parametrize("source_is_ordered", (True, False))
+@pytest.mark.parametrize("accepted_first", (True, False))
+def test_accepted_excluded_identity_contradiction_in_both_arrival_orders(
+    source_is_ordered, accepted_first,
+):
+    accepted = _paysim(1, 2)
+    excluded = ExcludedRow("paysim-v2", HASH, 2, "INVALID_LABEL")
+    entries = (accepted, excluded) if accepted_first else (excluded, accepted)
+    observed = []
+    config = ScalableFeatureConfig("paysim-v2", HASH,
+                                   source_is_ordered=source_is_ordered,
+                                   sort_chunk_rows=1)
+    with pytest.raises(ValueError, match="contradicts excluded"):
+        tuple(iter_feature_rows(entries, config, on_excluded=observed.append))
+    assert observed == ([] if accepted_first else [excluded])
+
+
+@pytest.mark.parametrize("source_is_ordered", (True, False))
+def test_duplicate_source_identifiers_and_valid_distinct_exclusion(source_is_ordered):
+    accepted = _paysim(1, 2)
+    excluded = ExcludedRow("paysim-v2", HASH, 3, "INVALID_LABEL")
+    config = ScalableFeatureConfig("paysim-v2", HASH,
+                                   source_is_ordered=source_is_ordered,
+                                   sort_chunk_rows=1)
+    with pytest.raises(ValueError, match="Duplicate accepted"):
+        tuple(iter_feature_rows((accepted, accepted), config))
+    with pytest.raises(ValueError, match="Duplicate excluded"):
+        tuple(iter_feature_rows((excluded, excluded), config, on_excluded=lambda _: None))
+    observed = []
+    valid = tuple(iter_feature_rows((accepted, excluded, _paysim(2, 4)), config,
+                                    on_excluded=observed.append))
+    assert tuple(item.record.source_row for item in valid) == (2, 4)
+    assert observed == [excluded]
+
+
+def test_failed_and_incomplete_streams_cannot_publish_feature_store(tmp_path):
+    config = ScalableFeatureConfig("paysim-v2", HASH, source_is_ordered=True)
+    accepted = _paysim(1, 2)
+    excluded = ExcludedRow("paysim-v2", HASH, 2, "INVALID_LABEL")
+    bad_path = tmp_path / "contradiction.sqlite3"
+    with IndexedFeatureStore(bad_path, "paysim-v2", HASH) as store:
+        with pytest.raises(ValueError, match="contradicts excluded"):
+            store.ingest((accepted, excluded), config, expected_source_rows=1)
+        with pytest.raises(RuntimeError, match="no completed"):
+            _ = store.receipt
+    assert not bad_path.exists()
+
+    short_path = tmp_path / "short.sqlite3"
+    with IndexedFeatureStore(short_path, "paysim-v2", HASH) as store:
+        with pytest.raises(ValueError, match="Incomplete"):
+            store.ingest((accepted,), config, expected_source_rows=2)
+    assert not short_path.exists()
+
+    stopped_path = tmp_path / "stopped.sqlite3"
+    with IndexedFeatureStore(stopped_path, "paysim-v2", HASH) as store:
+        stream = iter_feature_rows((accepted, _paysim(2, 3)), config)
+        store.add(next(stream))
+        stream.close()
+        with pytest.raises(RuntimeError, match="no completed"):
+            _ = store.receipt
+    assert not stopped_path.exists()
+
+    def interrupted():
+        yield accepted
+        raise RuntimeError("SOURCE_READ_FAILED")
+
+    interrupted_path = tmp_path / "interrupted.sqlite3"
+    with IndexedFeatureStore(interrupted_path, "paysim-v2", HASH) as store:
+        with pytest.raises(RuntimeError, match="SOURCE_READ_FAILED"):
+            store.ingest(interrupted(), config, expected_source_rows=1)
+    assert not interrupted_path.exists()
+
+
+def test_valid_exclusion_receipt_binds_training_manifest(tmp_path):
+    accepted = tuple(_paysim(step, row=2 + (step - 1) * 2 + label)
+                     for step in range(1, 9) for label in (0, 1))
+    excluded = ExcludedRow("paysim-v2", HASH, 18, "INVALID_LABEL")
+    path = tmp_path / "valid.sqlite3"
+    observed = []
+    with IndexedFeatureStore(path, "paysim-v2", HASH) as store:
+        receipt = store.ingest((*accepted, excluded),
+                               ScalableFeatureConfig("paysim-v2", HASH),
+                               expected_source_rows=17,
+                               on_excluded=observed.append)
+        assert store.receipt == receipt
+    assert path.exists()
+    assert observed == [excluded]
+    assert receipt.accepted_rows == 16 and receipt.excluded_rows == 1
+    manifest = split_benchmark(accepted, (excluded,), BenchmarkSplitConfig("paysim-v2"))
+    labels = {item.source_row: item.label for item in accepted}
+    model = BoostingRunConfig(dataset_id="paysim-v2", model_family="xgboost")
+    assert plan_experiment(manifest, model, labels, receipt=receipt).exclusion_fingerprint == (
+        receipt.exclusion_fingerprint
+    )
+    with pytest.raises(ValueError, match="complete validated source receipt"):
+        plan_experiment(manifest, model, labels, receipt=replace(receipt, completed=False))
+    with pytest.raises(ValueError, match="complete validated source receipt"):
+        plan_experiment(manifest, model, labels,
+                        receipt=replace(receipt, record_fingerprint="0" * 64))
+
+
 def test_fold_cold_start_index_parity_future_and_unsupported_ulb():
     training = (_paysim(1, 2), _paysim(2, 3, origin="C", destination="D"))
     target = _paysim(3, 4)
@@ -175,7 +285,7 @@ def test_disabled_boosting_configs_and_bounded_parameter_plan():
     assert json.loads(paths[0].read_text(encoding="utf-8"))["run_mode"] == "DISABLED"
 
 
-def test_synthetic_fold_plan_training_only_weights_and_artifact_schema():
+def test_synthetic_fold_plan_training_only_weights_and_artifact_schema(tmp_path):
     records = tuple(_paysim(step, row=2 + (step - 1) * 2 + label,
                             origin=f"A{step}")
                     for step in range(1, 9) for label in (0, 1))
@@ -183,8 +293,10 @@ def test_synthetic_fold_plan_training_only_weights_and_artifact_schema():
     labels = {item.source_row: item.label for item in records}
     features = dict(zip((item.source_row for item in records),
                         build_feature_rows(records), strict=True))
+    receipt = _validated_receipt(tmp_path, records)
+    assert receipt.record_fingerprint == manifest.record_fingerprint
     disabled = BoostingRunConfig(dataset_id="paysim-v2", model_family="xgboost")
-    disabled_plan = plan_experiment(manifest, disabled, labels)
+    disabled_plan = plan_experiment(manifest, disabled, labels, receipt=receipt)
     assert len(disabled_plan.folds) == 5
     assert not set(disabled_plan.holdout_rows).intersection(
         row for fold in disabled_plan.folds
@@ -193,7 +305,7 @@ def test_synthetic_fold_plan_training_only_weights_and_artifact_schema():
     assert all(fold.class_weight_ratio == 1.0 for fold in disabled_plan.folds)
     synthetic = BoostingRunConfig(dataset_id="paysim-v2", model_family="xgboost",
                                   run_mode="SYNTHETIC_TEST")
-    plan = plan_experiment(manifest, synthetic, labels)
+    plan = plan_experiment(manifest, synthetic, labels, receipt=receipt)
     fold = manifest.folds[0]
 
     class FakeEstimator:
@@ -245,8 +357,9 @@ def test_disk_indexed_preprocessing_parity_batches_and_holdout_isolation(tmp_pat
                              build_feature_rows(records), strict=True))
     expected = fit_for_fold(fold, values_by_row, policy)
     with IndexedFeatureStore(tmp_path / "features.sqlite3", "paysim-v2", HASH) as store:
-        for item in iter_feature_rows(records, ScalableFeatureConfig("paysim-v2", HASH)):
-            store.add(item)
+        receipt = store.ingest(records, ScalableFeatureConfig("paysim-v2", HASH),
+                               expected_source_rows=len(records))
+        assert receipt.record_fingerprint == manifest.record_fingerprint
         indexed = fit_for_fold_indexed(fold, store, policy, temp_directory=tmp_path)
         assert indexed.feature_names == expected.feature_names
         assert indexed.artifact_metadata() == expected.artifact_metadata()
@@ -255,7 +368,7 @@ def test_disk_indexed_preprocessing_parity_batches_and_holdout_isolation(tmp_pat
         assert len(batches) == len(fold.validation_rows)
         assert all(indexed.transform(values) == expected.transform(values)
                    for batch in batches for _, values in batch)
-        with pytest.raises(ValueError, match="Duplicate feature"):
+        with pytest.raises(RuntimeError, match="not accepting"):
             store.add(next(iter_feature_rows(records[:1], ScalableFeatureConfig(
                 "paysim-v2", HASH
             ))))
@@ -265,7 +378,7 @@ def test_disk_indexed_preprocessing_parity_batches_and_holdout_isolation(tmp_pat
         IndexedFeatureStore(tmp_path / "features.sqlite3", "paysim-v2", HASH)
 
 
-def test_training_only_resampling_recomputes_fit_weight_from_selected_rows():
+def test_training_only_resampling_recomputes_fit_weight_from_selected_rows(tmp_path):
     records = [_paysim(step, row=2 + (step - 1) * 2 + label,
                        origin=f"A{step}")
                for step in range(1, 9) for label in (0, 1)]
@@ -276,7 +389,8 @@ def test_training_only_resampling_recomputes_fit_weight_from_selected_rows():
                         build_feature_rows(tuple(records)), strict=True))
     config = BoostingRunConfig(dataset_id="paysim-v2", model_family="xgboost",
                                run_mode="SYNTHETIC_TEST")
-    plan = plan_experiment(manifest, config, labels)
+    receipt = _validated_receipt(tmp_path, tuple(records))
+    plan = plan_experiment(manifest, config, labels, receipt=receipt)
     assert plan.folds[0].class_weight_ratio == 3.0
 
     class RatioEstimator:

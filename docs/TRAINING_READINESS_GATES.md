@@ -9,3 +9,5 @@
 | Production activation | **Blocked** | Separate model governance, calibration, validation, security and operational approval. A successful fit never changes this gate. |
 
 Restricted benchmark results cannot be promoted into a banking model manifest. No selected-dataset training, fitted preprocessing artifact, model weights or production scoring occurs in Increment 7B.1. Synthetic fold-preprocessing tests do not open any usage gate.
+
+The 7B.1 validated training-plan path requires a completed `IngestReceipt` bound to the temporal manifest's source identity, accepted-row fingerprint and excluded-row reasons. Its expected physical row count and file SHA-256 must come from an independently verified complete-file profile; an operator-provided count alone cannot certify completeness. A failed or interrupted stream deletes its unpublished feature store. This gate does not replace dataset-specific legal approval or the 7B.2 execution prerequisites.
