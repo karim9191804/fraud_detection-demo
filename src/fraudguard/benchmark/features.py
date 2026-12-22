@@ -101,10 +101,10 @@ def extract_features(target: BenchmarkRecord,
     return tuple((name, values[name]) for name in expected)
 
 
-def build_feature_rows(records: tuple[BenchmarkRecord, ...]) -> tuple[
+def build_feature_rows_reference(records: tuple[BenchmarkRecord, ...]) -> tuple[
     tuple[tuple[str, Value], ...], ...
 ]:
-    """Same-bin records cannot see one another, regardless of CSV row order."""
+    """Quadratic small-fixture oracle retained for optimized engine parity."""
     if not records:
         return ()
     if len({(item.dataset_id, item.source_file_sha256) for item in records}) != 1:
@@ -123,3 +123,17 @@ def build_feature_rows(records: tuple[BenchmarkRecord, ...]) -> tuple[
         prior.extend(item for _, item in ordered[position:end])
         position = end
     return tuple(item for item in output if item is not None)
+
+
+def build_feature_rows(records: tuple[BenchmarkRecord, ...]) -> tuple[
+    tuple[tuple[str, Value], ...], ...
+]:
+    """Compatibility API; large jobs must consume ``iter_feature_rows`` directly."""
+    if not records:
+        return ()
+    from fraudguard.benchmark.scalable import ScalableFeatureConfig, iter_feature_rows
+
+    config = ScalableFeatureConfig(records[0].dataset_id, records[0].source_file_sha256)
+    by_source_row = {item.record.source_row: item.values
+                     for item in iter_feature_rows(records, config)}
+    return tuple(by_source_row[item.source_row] for item in records)

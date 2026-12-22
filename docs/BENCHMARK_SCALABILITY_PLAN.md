@@ -24,3 +24,7 @@ These row counts are recorded dataset profile measurements, not new data profili
 6. Add synthetic parity tests against the current implementation for out-of-order input, equal-bin peers, repeated entities, all three dataset contracts and every supported cohort. Add scale tests and measured peak memory/runtime budgets before Kaggle execution. Target `O(N log N)` external ordering and `O(N)` aggregation/index work, with memory bounded by entity state, one bin and a batch rather than all history copies.
 
 The current code remains the reference oracle for small fixtures. A future optimized engine must retain dataset isolation, strictly earlier visibility, source-time semantics, deterministic source-row ordering and existing feature values. No large-scale optimization or selected-dataset training is claimed in Increment 7A.
+
+## Increment 7B.1 implementation status
+
+`build_feature_rows_reference` retains the 7A oracle. `iter_feature_rows` implements bounded-run external ordering, disk-backed source-row/entity indexes and equal-bin delayed updates; `TrainingHistoryIndex` provides fold-specific first-seen lookups. `IndexedFeatureStore` and `fit_for_fold_indexed` spool features and exact-median fitting to disk. Synthetic parity, chronology, exclusion and provenance tests pass. The remaining 7B.2 gates are full-scale resource measurements, dataset-specific source windows/class support, process-level execution limits and dataset-use approval. See `SCALABLE_BENCHMARK_ENGINE.md` and `BENCHMARK_PERFORMANCE_REPORT.md`; no full public dataset execution is claimed.
