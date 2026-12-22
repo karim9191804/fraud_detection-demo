@@ -1,6 +1,6 @@
 # Kaggle execution runbook — owner-gated research preparation
 
-**Current gate:** Increment 7B.2 Phase A is executable only on local synthetic fixtures. The three notebooks default to `PREFLIGHT_ONLY`; all public dataset manifests still have pending license review and candidate source windows remain unapproved. The isolated ML environment was installed with owner authorization. Do not upload notebooks, download data or fit public datasets without separate dataset-specific owner/legal approval and actual Kaggle runtime verification.
+**Current gate:** Increment 7B.2 Phase A is executable only on local synthetic fixtures. The three dataset notebooks default to `PREFLIGHT_ONLY`; all public dataset manifests still have pending license review and candidate source windows remain unapproved. A separate private CPU notebook with zero dataset attachments completed a no-data Kaggle runtime preflight in Phase B; see `KAGGLE_RUNTIME_PREFLIGHT_REPORT.md`. That preflight does not authorize uploading dataset notebooks with source attachments or fitting public data. The isolated ML environment was installed with owner authorization. Keep public dataset fitting blocked until separate dataset-specific owner/legal approval and the remaining runtime compatibility gates are satisfied.
 
 For a future approved experiment, follow this sequence separately for PaySim, ULB and IBM HI-Small:
 

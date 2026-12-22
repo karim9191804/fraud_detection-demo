@@ -1,5 +1,9 @@
 # Bounded model search status
 
+## Phase B checkpoint
+
+No public model has been fitted or tuned. The prepared ULB plan names one fixed XGBoost configuration and one fixed LightGBM configuration, each applied to five temporal folds only after approval. A completed one-trial baseline would still **not** be a hyperparameter search. Additional candidates require a separately bounded, reviewed and approved trial plan; neither the outer-fold labels nor the sealed holdout may be used to choose unapproved trials.
+
 ## Phase A class-weight correction
 
 The prior positional fold support was `(positive, negative)`. The approved pipeline had read it as `(negative, positive)`, so a 20-positive/180-negative fit produced `20 / 180 = 0.1111111111`. The named support contract now yields `180 / 20 = 9.0`. Both native parameter builders and actual synthetic XGBoost/LightGBM fits received `scale_pos_weight=9.0`; the train matrix and native worker independently reported 20 positive and 180 negative labels. Balanced fits yield 1.0, positive-majority fits yield the exact negative/positive ratio, and disabled weighting yields 1.0. The other partitions do not influence this value.
