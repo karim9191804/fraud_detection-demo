@@ -28,22 +28,60 @@ class PreprocessConfig:
 
 
 @dataclass(frozen=True)
+class NumericColumn:
+    name: str
+    fill: float
+    mean: float
+    scale: float
+
+
+@dataclass(frozen=True)
+class CategoricalColumn:
+    name: str
+    categories: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class FittedPreprocessor:
     training_rows: tuple[int, ...]
-    feature_names: tuple[str, ...]
-    numeric: tuple[tuple[str, float, float, float], ...]
-    categorical: tuple[tuple[str, tuple[str, ...]], ...]
+    columns: tuple[NumericColumn | CategoricalColumn, ...]
+
+    @property
+    def feature_names(self) -> tuple[str, ...]:
+        return tuple(
+            name
+            for column in self.columns
+            for name in (
+                (column.name,) if isinstance(column, NumericColumn)
+                else tuple(f"{column.name}={category}" for category in column.categories)
+            )
+        )
+
+    @property
+    def numeric(self) -> tuple[tuple[str, float, float, float], ...]:
+        return tuple((column.name, column.fill, column.mean, column.scale)
+                     for column in self.columns if isinstance(column, NumericColumn))
+
+    @property
+    def categorical(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        return tuple((column.name, column.categories) for column in self.columns
+                     if isinstance(column, CategoricalColumn))
+
+    def artifact_metadata(self) -> dict[str, tuple[str, ...] | int]:
+        """Bind future model explanations to the exact transformed vector order."""
+        names = self.feature_names
+        return {"transformed_feature_names": names, "transformed_feature_count": len(names)}
 
     def transform(self, values: tuple[tuple[str, Value], ...]) -> tuple[float, ...]:
         record = dict(values)
-        output = []
-        for name, fill, mean, scale in self.numeric:
-            item = record.get(name)
-            number = float(item) if isinstance(item, Decimal) else fill
-            output.append((number - mean) / scale)
-        for name, categories in self.categorical:
-            item = record.get(name)
-            output.extend(float(item == category) for category in categories)
+        output: list[float] = []
+        for column in self.columns:
+            item = record.get(column.name)
+            if isinstance(column, NumericColumn):
+                number = float(item) if isinstance(item, Decimal) else column.fill
+                output.append((number - column.mean) / column.scale)
+            else:
+                output.extend(float(item == category) for category in column.categories)
         return tuple(output)
 
 
@@ -56,9 +94,7 @@ def fit_for_fold(fold: BenchmarkFold,
     names = config.selected_features or tuple(training[0])
     if any(name not in training[0] for name in names):
         raise ValueError("Selected feature missing from training schema")
-    numeric = []
-    categorical = []
-    output_names = []
+    columns: list[NumericColumn | CategoricalColumn] = []
     for name in names:
         values = [item.get(name) for item in training]
         observed = [float(value) for value in values if isinstance(value, Decimal)]
@@ -68,14 +104,11 @@ def fit_for_fold(fold: BenchmarkFold,
                         for value in values]
             mean = sum(complete) / len(complete) if config.numeric_scaling == "standard" else 0.0
             scale = pstdev(complete) if config.numeric_scaling == "standard" else 1.0
-            numeric.append((name, fill, mean, scale or 1.0))
-            output_names.append(name)
+            columns.append(NumericColumn(name, fill, mean, scale or 1.0))
         else:
             categories = tuple(sorted({value for value in values if isinstance(value, str)}))
-            categorical.append((name, categories))
-            output_names.extend(f"{name}={category}" for category in categories)
-    return FittedPreprocessor(fold.train_rows, tuple(output_names), tuple(numeric),
-                              tuple(categorical))
+            columns.append(CategoricalColumn(name, categories))
+    return FittedPreprocessor(fold.train_rows, tuple(columns))
 
 
 def select_training_rows(fold: BenchmarkFold, labels_by_row: dict[int, int],

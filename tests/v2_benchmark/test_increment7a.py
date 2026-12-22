@@ -206,6 +206,53 @@ def test_training_only_preprocessing_and_unseen_categories():
     assert selected == select_training_rows(imbalanced, labels, policy, seed=17)
 
 
+def test_interleaved_transformed_feature_order_matches_names_and_metadata():
+    fold = BenchmarkFold(1, (2, 3), (4,), 2, 3, 3, ())
+    row = (("amount", Decimal("10")), ("transaction_type", "TRANSFER"),
+           ("prior_origin_count", Decimal("3")),
+           ("prior_destination_count", Decimal("7")))
+    fitted = fit_for_fold(fold, {2: row, 3: row, 4: row}, PreprocessConfig())
+    expected_names = ("amount", "transaction_type=TRANSFER",
+                      "prior_origin_count", "prior_destination_count")
+    assert fitted.feature_names == expected_names
+    assert fitted.transform(row) == (10.0, 1.0, 3.0, 7.0)
+    assert fitted.artifact_metadata() == {
+        "transformed_feature_names": expected_names,
+        "transformed_feature_count": 4,
+    }
+    assert dict(zip(fitted.feature_names, fitted.transform(row), strict=True)) == {
+        "amount": 10.0, "transaction_type=TRANSFER": 1.0,
+        "prior_origin_count": 3.0, "prior_destination_count": 7.0,
+    }
+
+
+def test_selected_interleaved_columns_multiple_and_unknown_categories():
+    fold = BenchmarkFold(1, (2, 3), (4, 5), 2, 3, 3, ())
+    def row(amount: str, kind: str, count: str):
+        return (("amount", Decimal(amount)), ("transaction_type", kind),
+                ("prior_origin_count", Decimal("3")),
+                ("prior_destination_count", Decimal(count)))
+
+    features = {2: row("10", "TRANSFER", "7"),
+                3: row("20", "CASH_OUT", "7"),
+                4: row("20", "TRANSFER", "999"),
+                5: row("20", "UNSEEN", "999")}
+    selected = PreprocessConfig(
+        numeric_scaling="standard",
+        selected_features=("prior_destination_count", "transaction_type", "amount"),
+    )
+    fitted = fit_for_fold(fold, features, selected)
+    assert fitted.feature_names == (
+        "prior_destination_count", "transaction_type=CASH_OUT",
+        "transaction_type=TRANSFER", "amount",
+    )
+    assert fitted.transform(features[4]) == (992.0, 0.0, 1.0, 1.0)
+    assert fitted.transform(features[5]) == (992.0, 0.0, 0.0, 1.0)
+    assert fitted.artifact_metadata()["transformed_feature_names"] == fitted.feature_names
+    assert fitted.numeric == (("prior_destination_count", 7.0, 7.0, 1.0),
+                              ("amount", 15.0, 15.0, 5.0))
+
+
 def test_model_configuration_and_fit_gate():
     files = sorted((ROOT / "configs/benchmark/models").glob("*.json"))
     assert len(files) == 5

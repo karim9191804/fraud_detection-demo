@@ -141,3 +141,5 @@ Public Kaggle dataset manifests live in `configs/datasets/manifests/`. They reco
 # Increment 7A benchmark boundary
 
 `fraudguard.benchmark` adds source-specific public benchmark rows, FeatureSets, source-time partitions, fold-only preprocessing, metrics and disabled model adapters. It does not convert PaySim, ULB or IBM into bank-grade posting histories. `.gitattributes` pins byte-fingerprinted mapping and manifest JSON to LF checkouts. See `BENCHMARK_EVALUATION_PROTOCOL.md` and `TRAINING_READINESS_GATES.md`. No selected-dataset model is fitted or promoted.
+
+The fitted preprocessor now derives transformed names and vector positions from one ordered column schema. A later model artifact must preserve that exact schema for feature importance and explanations. The current history implementation repeatedly copies/scans all prior rows; `BENCHMARK_SCALABILITY_PLAN.md` makes an indexed bounded-memory replacement and parity evidence prerequisites for full dataset fitting.
