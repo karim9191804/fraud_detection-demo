@@ -1,5 +1,9 @@
 # Candidate dataset-specific temporal split profiles
 
+## Increment 7B.2 class-support contract
+
+`IndexedFeatureStore.bucket_support()` returns a bucket and a named `ClassSupport(positive, negative)` record. `DiskTemporalPlan` carries the same named record for fit, inner stop, outer validation and sealed holdout. The names are retained in serialized fold reports; consumers must not infer class identity from tuple positions. Matrix manifests and the native worker report class support using the same `positive`/`negative` keys. Before fitting, the approved runner compares planned support with matrix labels, then compares the worker's observed labels with those matrices. Only the fit partition sets `scale_pos_weight = negative / positive` when class weighting is enabled. Missing fit classes fail closed. Inner-stop, validation and holdout prevalence never changes that weight.
+
 Versioned files in `configs/benchmark/splits/` are separate for PaySim, ULB and IBM HI-Small. Each requests five chronological expanding folds, two-class train/validation support, a configurable whole-bin gap and a frozen final holdout. `load_split_profile` rejects missing fields, changed approval status or a reduced fold count. Rolling mode remains supported by the shared splitter but is not the default profile.
 
 | Profile | Source time unit | Status before real execution |

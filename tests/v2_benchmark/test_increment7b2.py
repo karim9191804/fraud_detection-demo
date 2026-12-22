@@ -21,10 +21,10 @@ from fraudguard.benchmark.disk_temporal import (
     plan_disk_temporal,
 )
 from fraudguard.benchmark.execution_runtime import WorkerLimits, run_bounded_worker
-from fraudguard.benchmark.indexed_store import IndexedFeatureStore
+from fraudguard.benchmark.indexed_store import ClassSupport, IndexedFeatureStore
 from fraudguard.benchmark.native_runner import run_native_fit
 from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
-from fraudguard.benchmark.real_estimators import NativeFitRequest
+from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
 from fraudguard.benchmark.scalable import ScalableFeatureConfig
 from fraudguard.datasets.manifest import DatasetManifest
 
@@ -99,10 +99,85 @@ def test_nonfinite_search_parameters_and_weights_fail_closed(value):
 
 
 def test_class_weight_uses_fit_only_negative_to_positive_support():
-    assert training_class_weight_ratio((90, 10), "training_ratio") == 9.0
-    assert training_class_weight_ratio((90, 10), "none") == 1.0
+    assert training_class_weight_ratio(ClassSupport(10, 90), "training_ratio") == 9.0
+    assert training_class_weight_ratio(ClassSupport(10, 90), "none") == 1.0
     with pytest.raises(ValueError, match="fit-only"):
-        training_class_weight_ratio((90, 0), "training_ratio")
+        training_class_weight_ratio(ClassSupport(0, 90), "training_ratio")
+    with pytest.raises(ValueError, match="fit-only"):
+        training_class_weight_ratio((90, 10), "training_ratio")
+
+
+def _class_support_source(fit_positive: int, late_positive: int):
+    row = 2
+    for hour in range(9):
+        count = 100 if hour < 2 else 10
+        positive = fit_positive // 2 if hour < 2 else late_positive
+        for index in range(count):
+            label = int(index < positive)
+            values = (str(hour * 3600 + index),
+                      *("0.1" for _ in range(28)), "10", str(label))
+            yield adapt_row(DATASET, HEADERS[DATASET], values, FILE_SHA, row)
+            row += 1
+
+
+@pytest.mark.parametrize("fit_positive,policy,expected", [
+    (20, "training_ratio", 9.0),
+    (100, "training_ratio", 1.0),
+    (180, "training_ratio", 20 / 180),
+    (20, "none", 1.0),
+])
+@pytest.mark.parametrize("late_positive", [1, 9])
+def test_indexed_fold_support_flows_to_both_native_estimators(
+    tmp_path, fit_positive, policy, expected, late_positive,
+):
+    with IndexedFeatureStore(tmp_path / "features.sqlite3", DATASET, FILE_SHA) as store:
+        store.ingest(_class_support_source(fit_positive, late_positive),
+                     ScalableFeatureConfig(DATASET, FILE_SHA),
+                     expected_source_rows=270)
+        plan = plan_disk_temporal(
+            store,
+            SourceWindowConfig(DATASET, FILE_SHA, 270,
+                               tuple((hour, hour) for hour in range(3, 8)),
+                               (8, 8)),
+        )
+        assert plan.holdout_sealed and len(plan.folds) == 5
+        fold = plan.folds[0]
+        assert fold.fit_support == ClassSupport(fit_positive, 200 - fit_positive)
+        assert fold.inner_stop_support == ClassSupport(late_positive,
+                                                       10 - late_positive)
+        assert fold.validation_support == ClassSupport(late_positive,
+                                                       10 - late_positive)
+        assert plan.holdout_support == ClassSupport(late_positive,
+                                                   10 - late_positive)
+        labels = tuple(store.label_for_row(row) for row in store.iter_bucket_rows(
+            *fold.fit_window))
+        label_support = ClassSupport(sum(labels), len(labels) - sum(labels))
+        assert label_support == fold.fit_support
+        ratio = training_class_weight_ratio(fold.fit_support, policy)
+        assert ratio == expected
+        for family in ("xgboost", "lightgbm"):
+            paths = [tmp_path / f"{family}_{name}.npy" for name in
+                     ("train_x", "train_y", "early_x", "early_y",
+                      "validation_x", "validation_y")]
+            request = NativeFitRequest(
+                family, "cpu", 17, 2, 40, 5, ratio, ("amount",),
+                *paths, tmp_path / f"{family}.model",
+                tmp_path / f"{family}.json",
+            )
+            assert native_parameters(request)["scale_pos_weight"] == expected
+
+
+@pytest.mark.parametrize("fit_positive", [0, 200])
+def test_disk_planner_rejects_fit_missing_a_class(tmp_path, fit_positive):
+    with IndexedFeatureStore(tmp_path / "features.sqlite3", DATASET, FILE_SHA) as store:
+        store.ingest(_class_support_source(fit_positive, 1),
+                     ScalableFeatureConfig(DATASET, FILE_SHA),
+                     expected_source_rows=270)
+        windows = SourceWindowConfig(DATASET, FILE_SHA, 270,
+                                     tuple((hour, hour) for hour in range(3, 8)),
+                                     (8, 8))
+        with pytest.raises(ValueError, match="lacks both source classes"):
+            plan_disk_temporal(store, windows)
 
 
 def test_worker_deadline_and_resource_failure_kill_process(tmp_path):
@@ -160,7 +235,7 @@ def test_disk_temporal_plan_is_chronological_and_holdout_sealed(tmp_path):
         assert plan.folds[-1].validation_window == (7, 7)
         assert plan.holdout_window == (8, 8)
         assert tuple(store.iter_bucket_rows(8, 8)) == (18, 19)
-        assert plan.holdout_support == (1, 1)
+        assert plan.holdout_support == ClassSupport(1, 1)
         with pytest.raises(ValueError, match="receipt"):
             plan_disk_temporal(store, SourceWindowConfig(DATASET, FILE_SHA, 17,
                 windows.validation_windows, windows.holdout_window))

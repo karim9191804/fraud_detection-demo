@@ -8,13 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from fraudguard.benchmark.disk_temporal import load_candidate_window_profile  # noqa: E402
+from fraudguard.benchmark.indexed_store import ClassSupport  # noqa: E402
 from fraudguard.datasets.manifest import DatasetManifest  # noqa: E402
 
 
 def _support(counts, keys, first, last):
     selected = keys[keys.index(first):keys.index(last) + 1]
-    return (sum(counts[key]["eligible_positive"] for key in selected),
-            sum(counts[key]["eligible_negative"] for key in selected))
+    return ClassSupport(sum(counts[key]["eligible_positive"] for key in selected),
+                        sum(counts[key]["eligible_negative"] for key in selected))
 
 
 def main() -> None:
@@ -56,11 +57,11 @@ def main() -> None:
                     break
                 fit = _support(counts, keys, keys[0], keys[inner_start - 1])
                 inner = _support(counts, keys, keys[inner_start], keys[train_end])
-                if min(*fit, *inner) > 0:
+                if fit.has_both_classes and inner.has_both_classes:
                     selected = (inner_start, fit, inner)
                     break
             validation = _support(counts, keys, first_key, last_key)
-            if selected is None or min(validation) < 1 or end >= keys.index(
+            if selected is None or not validation.has_both_classes or end >= keys.index(
                 str(config.holdout_window[0])
             ):
                 raise ValueError(
@@ -69,13 +70,14 @@ def main() -> None:
             inner_start, fit, inner = selected
             windows.append({"number": number,
                             "fit": {"first": keys[0], "last": keys[inner_start - 1],
-                                    "positive": fit[0], "negative": fit[1]},
+                                    "positive": fit.positive, "negative": fit.negative},
                             "inner_stop": {"first": keys[inner_start],
                                            "last": keys[train_end],
-                                           "positive": inner[0], "negative": inner[1]},
+                                           "positive": inner.positive,
+                                           "negative": inner.negative},
                             "outer_validation": {"first": first_key, "last": last_key,
-                                                 "positive": validation[0],
-                                                 "negative": validation[1]}})
+                                                 "positive": validation.positive,
+                                                 "negative": validation.negative}})
         holdout = _support(counts, keys, str(config.holdout_window[0]),
                            str(config.holdout_window[1]))
         result["datasets"][dataset] = {
@@ -85,7 +87,8 @@ def main() -> None:
             "folds": windows,
             "holdout": {"first": str(config.holdout_window[0]),
                         "last": str(config.holdout_window[1]),
-                        "positive": holdout[0], "negative": holdout[1],
+                        "positive": holdout.positive,
+                        "negative": holdout.negative,
                         "sealed_for_model_selection": True},
             "license_review": manifest.license_review,
         }

@@ -66,6 +66,22 @@ class NativeFitRequest:
                 raise ValueError("Invalid regularization or child weight")
 
 
+def native_parameters(request: NativeFitRequest) -> dict[str, object]:
+    """Build exactly the parameters passed to the selected native train API."""
+    if request.family == "xgboost":
+        return {"objective": "binary:logistic", "eval_metric": "logloss",
+                "tree_method": "hist", "device": "cuda" if request.device == "gpu" else "cpu",
+                "seed": request.seed, "nthread": request.workers,
+                "scale_pos_weight": request.class_weight_ratio,
+                **request.hyperparameters}
+    return {"objective": "binary", "metric": "binary_logloss",
+            "device_type": "gpu" if request.device == "gpu" else "cpu",
+            "seed": request.seed, "num_threads": request.workers,
+            "scale_pos_weight": request.class_weight_ratio,
+            "verbosity": -1, "deterministic": request.device == "cpu",
+            **request.hyperparameters}
+
+
 def _load_matrix(path: Path, *, columns: int):
     import numpy as np
 
@@ -110,11 +126,7 @@ def fit_native(request: NativeFitRequest) -> dict:
     if request.family == "xgboost":
         import xgboost as xgb
 
-        params = {"objective": "binary:logistic", "eval_metric": "logloss",
-                  "tree_method": "hist", "device": "cuda" if request.device == "gpu" else "cpu",
-                  "seed": request.seed, "nthread": request.workers,
-                  "scale_pos_weight": request.class_weight_ratio,
-                  **request.hyperparameters}
+        params = native_parameters(request)
         model = xgb.train(params, xgb.DMatrix(train_x, label=train_y,
                                               feature_names=native_names),
                           num_boost_round=request.rounds,
@@ -133,12 +145,7 @@ def fit_native(request: NativeFitRequest) -> dict:
     else:
         import lightgbm as lgb
 
-        params = {"objective": "binary", "metric": "binary_logloss",
-                  "device_type": "gpu" if request.device == "gpu" else "cpu",
-                  "seed": request.seed, "num_threads": request.workers,
-                  "scale_pos_weight": request.class_weight_ratio,
-                  "verbosity": -1, "deterministic": request.device == "cpu",
-                  **request.hyperparameters}
+        params = native_parameters(request)
         model = lgb.train(params, lgb.Dataset(train_x, label=train_y,
                                               feature_name=native_names),
                           num_boost_round=request.rounds,
@@ -164,11 +171,18 @@ def fit_native(request: NativeFitRequest) -> dict:
         request.model_path.unlink(missing_ok=True)
         raise RuntimeError("Invalid probability or artifact reload parity")
     scores = tuple(float(value) for value in probabilities)
+    class_support = {}
+    for role, labels in (("train", train_y), ("inner_stop", early_y),
+                         ("outer_validation", validation_y)):
+        positive = int(np.count_nonzero(labels))
+        class_support[role] = {"positive": positive,
+                               "negative": len(labels) - positive}
     report = {
         "family": request.family,
         "device_requested": request.device,
         "device_used": request.device,
         "class_order": (0, 1),
+        "class_support": class_support,
         "best_iteration": best_iteration,
         "feature_names": request.feature_names,
         "validation_probabilities": scores,
@@ -179,6 +193,8 @@ def fit_native(request: NativeFitRequest) -> dict:
         "numpy_version": np.__version__,
         "model_bytes": request.model_path.stat().st_size,
         "hyperparameters": request.hyperparameters,
+        "class_weight_ratio": request.class_weight_ratio,
+        "native_parameters": params,
     }
     request.result_path.write_text(json.dumps(report, sort_keys=True, indent=2),
                                    encoding="utf-8")

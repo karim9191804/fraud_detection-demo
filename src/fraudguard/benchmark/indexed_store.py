@@ -20,6 +20,31 @@ from fraudguard.benchmark.scalable import (
 Bucket: TypeAlias = int | str
 
 
+@dataclass(frozen=True)
+class ClassSupport:
+    positive: int
+    negative: int
+
+    def __post_init__(self) -> None:
+        if (type(self.positive) is not int or type(self.negative) is not int
+            or self.positive < 0 or self.negative < 0):
+            raise ValueError("Invalid source class support")
+
+    @property
+    def total(self) -> int:
+        return self.positive + self.negative
+
+    @property
+    def has_both_classes(self) -> bool:
+        return self.positive > 0 and self.negative > 0
+
+
+@dataclass(frozen=True)
+class BucketSupport:
+    bucket: Bucket
+    classes: ClassSupport
+
+
 def _bucket(dataset_id: str, time_bin: int | Decimal | str) -> Bucket:
     if dataset_id == "ulb-creditcard-v3":
         return int(time_bin // 3600)
@@ -205,9 +230,10 @@ class IndexedFeatureStore:
         return tuple((name, Decimal(value) if kind == "d" else value)
                      for name, kind, value in json.loads(row[0]))
 
-    def bucket_support(self) -> tuple[tuple[Bucket, int, int], ...]:
+    def bucket_support(self) -> tuple[BucketSupport, ...]:
         _ = self.receipt
-        return tuple((bucket, int(positive), int(total - positive))
+        return tuple(BucketSupport(bucket, ClassSupport(int(positive),
+                                                       int(total - positive)))
                      for bucket, total, positive in self._db.execute(
                          "SELECT bucket, COUNT(*), SUM(label) FROM record_meta "
                          "GROUP BY bucket ORDER BY bucket"

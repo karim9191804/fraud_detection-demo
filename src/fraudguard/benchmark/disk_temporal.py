@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from fraudguard.benchmark.indexed_store import Bucket, IndexedFeatureStore
+from fraudguard.benchmark.indexed_store import Bucket, ClassSupport, IndexedFeatureStore
 
 
 @dataclass(frozen=True)
@@ -64,9 +64,9 @@ class DiskFold:
     inner_stop_window: tuple[Bucket, Bucket]
     validation_window: tuple[Bucket, Bucket]
     gap_window: tuple[Bucket, Bucket] | None
-    fit_support: tuple[int, int]
-    inner_stop_support: tuple[int, int]
-    validation_support: tuple[int, int]
+    fit_support: ClassSupport
+    inner_stop_support: ClassSupport
+    validation_support: ClassSupport
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ class DiskTemporalPlan:
     config_id: str
     folds: tuple[DiskFold, ...]
     holdout_window: tuple[Bucket, Bucket]
-    holdout_support: tuple[int, int]
+    holdout_support: ClassSupport
     holdout_sealed: bool = True
 
 
@@ -92,7 +92,7 @@ def plan_disk_temporal(store: IndexedFeatureStore,
         or config.expected_source_rows != receipt.expected_source_rows):
         raise ValueError("Temporal windows do not match validated ingestion receipt")
     support = store.bucket_support()
-    buckets = tuple(item[0] for item in support)
+    buckets = tuple(item.bucket for item in support)
     if not buckets or type(buckets[0]) is not type(config.holdout_window[0]):
         raise ValueError("Source buckets do not match declared window type")
     positions = {bucket: index for index, bucket in enumerate(buckets)}
@@ -100,9 +100,9 @@ def plan_disk_temporal(store: IndexedFeatureStore,
         raise ValueError("Duplicate source bucket")
     positives = [0]
     negatives = [0]
-    for _, positive, negative in support:
-        positives.append(positives[-1] + positive)
-        negatives.append(negatives[-1] + negative)
+    for item in support:
+        positives.append(positives[-1] + item.classes.positive)
+        negatives.append(negatives[-1] + item.classes.negative)
 
     def window_bounds(window: tuple[Bucket, Bucket]) -> tuple[int, int]:
         first, last = window
@@ -113,8 +113,9 @@ def plan_disk_temporal(store: IndexedFeatureStore,
             raise ValueError("Reversed source window")
         return start, end
 
-    def class_support(start: int, end: int) -> tuple[int, int]:
-        return positives[end + 1] - positives[start], negatives[end + 1] - negatives[start]
+    def class_support(start: int, end: int) -> ClassSupport:
+        return ClassSupport(positives[end + 1] - positives[start],
+                            negatives[end + 1] - negatives[start])
 
     holdout_start, holdout_end = window_bounds(config.holdout_window)
     if holdout_end != len(buckets) - 1:
@@ -135,11 +136,11 @@ def plan_disk_temporal(store: IndexedFeatureStore,
                 break
             fit_support = class_support(0, inner_start - 1)
             inner_support = class_support(inner_start, train_end)
-            if min(*fit_support, *inner_support) > 0:
+            if fit_support.has_both_classes and inner_support.has_both_classes:
                 chosen = inner_start, fit_support, inner_support
                 break
         validation_support = class_support(start, end)
-        if chosen is None or min(validation_support) < 1:
+        if chosen is None or not validation_support.has_both_classes:
             raise ValueError("Fit, inner stop or outer validation lacks both source classes")
         inner_start, fit_support, inner_support = chosen
         gap_window = ((buckets[train_end + 1], buckets[start - 1])

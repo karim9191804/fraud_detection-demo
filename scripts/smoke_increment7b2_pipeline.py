@@ -8,6 +8,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from fraudguard.benchmark.approved_pipeline import (  # noqa: E402
+    training_class_weight_ratio,
+)
 from fraudguard.benchmark.contracts import HEADERS, adapt_row  # noqa: E402
 from fraudguard.benchmark.disk_temporal import (  # noqa: E402
     SourceWindowConfig,
@@ -29,14 +32,17 @@ SOURCE_SHA = "a" * 64
 
 
 def _synthetic_source():
+    row = 2
     for hour in range(9):
-        for index in range(50):
-            label = index % 2
+        count = 100 if hour < 2 else 40 if hour == 8 else 35
+        positives = 10 if hour < 2 else count // 2
+        for index in range(count):
+            label = int(index < positives)
             values = (str(hour * 3600 + index),
                       "2" if label else "-2", *("0.1" for _ in range(27)),
                       "10", str(label))
-            yield adapt_row(DATASET, HEADERS[DATASET], values, SOURCE_SHA,
-                            2 + hour * 50 + index)
+            yield adapt_row(DATASET, HEADERS[DATASET], values, SOURCE_SHA, row)
+            row += 1
 
 
 def main() -> None:
@@ -69,16 +75,22 @@ def main() -> None:
             ):
                 matrices[role] = materialize_partition(
                     store, fitted, store.iter_bucket_rows(*window),
-                    row_count=sum(support), label_for_row=store.label_for_row,
+                    row_count=support.total, label_for_row=store.label_for_row,
                     role=role, output_dir=matrix_dir, max_matrix_mb=64,
                 )
-                if (matrices[role].positive, matrices[role].negative) != support:
+                if (matrices[role].positive != support.positive
+                    or matrices[role].negative != support.negative):
                     raise RuntimeError("Matrix class support differs from frozen fold")
+            if fold.fit_support.positive != 20 or fold.fit_support.negative != 180:
+                raise RuntimeError("Synthetic imbalanced fit support changed")
+            ratio = training_class_weight_ratio(fold.fit_support, "training_ratio")
+            if ratio != 9.0:
+                raise RuntimeError("Imbalanced fit weight changed")
             reports = []
             for family in ("xgboost", "lightgbm"):
                 request = NativeFitRequest(
                     family, "cpu", 17, 2, 30, 5,
-                    fold.fit_support[1] / fold.fit_support[0], fitted.feature_names,
+                    ratio, fitted.feature_names,
                     matrices["train"].x_path, matrices["train"].y_path,
                     matrices["inner_stop"].x_path, matrices["inner_stop"].y_path,
                     matrices["outer_validation"].x_path,
@@ -89,15 +101,26 @@ def main() -> None:
                 result = run_native_fit(request, scratch=scratch,
                                         limits=WorkerLimits(150, 1024, 128),
                                         synthetic_fixture=True)
-                if result.report["validation_metrics"]["observations"] != 50:
-                    raise RuntimeError("Outer validation row count changed")
+                for role, matrix in matrices.items():
+                    if result.report["class_support"][role] != {
+                        "positive": matrix.positive, "negative": matrix.negative,
+                    }:
+                        raise RuntimeError("Native model labels differ from matrix labels")
+                if (result.report["validation_metrics"]["observations"] != 35
+                    or result.report["class_weight_ratio"] != 9.0
+                    or result.report["native_parameters"]["scale_pos_weight"] != 9.0):
+                    raise RuntimeError("Native class weight or validation labels changed")
                 reports.append({"family": family,
+                                "scale_pos_weight": result.report["native_parameters"]
+                                ["scale_pos_weight"],
                                 "average_precision": result.report["validation_metrics"]
                                 ["average_precision"],
                                 "peak_rss_bytes": result.resources.peak_rss_bytes,
                                 "elapsed_seconds": result.resources.elapsed_seconds})
             print(json.dumps({"fixture": "SYNTHETIC_ONLY", "receipt_completed": True,
                               "folds": len(plan.folds), "holdout_sealed": True,
+                              "fit_support": {"positive": fold.fit_support.positive,
+                                              "negative": fold.fit_support.negative},
                               "feature_columns": len(fitted.feature_names),
                               "reports": reports}, sort_keys=True))
 

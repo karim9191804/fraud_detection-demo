@@ -1,5 +1,11 @@
 # Increment 7B.2 Phase A acceptance and owner checkpoint
 
+## Final class-support hardening on PR #14
+
+The independent review reproduced a planner-to-model inversion: a fit with 20 positive and 180 negative labels yielded `scale_pos_weight=0.1111111111` in the approved pipeline, instead of 9.0. The earlier helper-only regression did not cross this boundary. `ClassSupport` now has explicit `positive` and `negative` fields from `IndexedFeatureStore` through the disk plan, matrix checks, native request and worker report. The approved runner compares planned, matrix and worker-observed label counts before recording a model result. A 450-row synthetic five-fold execution confirmed 20/180 fit support and a native `scale_pos_weight` of 9.0 for **both** XGBoost and LightGBM. Its final holdout remained sealed. The corrected synthetic results supersede the prior balanced pipeline smoke for class-weight evidence.
+
+New indexed-store-to-native-parameter regressions cover minority positive, balanced, majority positive and disabled weighting, with two different inner-stop, validation and holdout prevalences. Missing fit classes fail closed. The aggregate-only public window preflight was regenerated without changing any measured fingerprint or support. No public dataset was read for training.
+
 Branch: `feature/v2-kaggle-ml-training`, based on integrated 7B.1 commit `03ca7050606173b7dce82eb8985ba4b5cc1cf2cf`. Exact final commit, PR URL and GitHub checks are recorded in the external review handoff after CI to avoid a recursive SHA mismatch.
 
 ## Implemented and measured
@@ -9,8 +15,8 @@ Branch: `feature/v2-kaggle-ml-training`, based on integrated 7B.1 commit `03ca70
 - The indexed feature store now retains source-bin, coarse bucket, label and source grouping metadata alongside the completed receipt. The disk temporal planner freezes five expanding source-time folds, separate inner early-stop windows and a final sealed holdout. A one-pass fold-local preprocessor and memory-mapped matrices avoid constructing all folds at once. The synthetic end-to-end pipeline passed with 450 ULB-shaped rows and both real estimators.
 - Read-only full-file verification reconfirmed all three pre-existing local CSVs' SHA-256, headers, byte sizes and physical row counts. Aggregate-only candidate window preflight found two-class fit, inner stop and validation support for five folds per dataset. Those windows remain unapproved and are not bank-grade as-of partitions.
 - Three shared-module Kaggle notebooks were regenerated, default disabled and unexecuted. CI adds an optional-library synthetic smoke job; no public fitting runs in CI.
-- The approved runner checks for an unchanged Git working tree and exact agreement among the manifest filename hash, candidate window hash and source bytes. The fit-only `scale_pos_weight` is negative support divided by positive support; a regression covers an imbalanced fold.
-- Local validation: 320 V2 tests passed; Ruff, compilation and `pip check` passed in the foundation and isolated ML environments. The API contract tests assert `/health` 200 and `/ready` 503. Both actual native-estimator synthetic smoke scripts passed.
+- The approved runner checks for an unchanged Git working tree and exact agreement among the manifest filename hash, candidate window hash and source bytes. Fit-only `scale_pos_weight` uses named negative and positive support and is checked against native label observations.
+- Local hardening validation: 330 V2 tests passed (the prior 320 retained); Ruff, Python compilation and `pip check` in both environments passed. API tests assert `/health` 200 and `/ready` 503. Both real native smoke scripts passed on synthetic inputs. The exact final SHA and CI results are recorded in the external post-CI review handoff to avoid a recursive commit SHA.
 
 ## Blocked execution and limits
 

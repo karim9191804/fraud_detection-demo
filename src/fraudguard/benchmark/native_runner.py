@@ -69,7 +69,10 @@ def run_native_fit(request: NativeFitRequest, *, scratch: Path, limits: WorkerLi
         report = json.loads(request.result_path.read_text(encoding="utf-8"))
         if (report.get("family") != request.family
             or tuple(report.get("feature_names", ())) != request.feature_names
-            or report.get("class_order") != [0, 1]):
+            or report.get("class_order") != [0, 1]
+            or report.get("class_weight_ratio") != request.class_weight_ratio
+            or report.get("native_parameters", {}).get("scale_pos_weight")
+            != request.class_weight_ratio):
             raise RuntimeError("Native artifact schema mismatch")
         return NativeRunResult(report, resources)
     except BaseException:

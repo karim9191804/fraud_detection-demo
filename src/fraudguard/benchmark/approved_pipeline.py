@@ -16,7 +16,7 @@ from fraudguard.benchmark.disk_temporal import (
     plan_disk_temporal,
 )
 from fraudguard.benchmark.execution_runtime import WorkerLimits
-from fraudguard.benchmark.indexed_store import IndexedFeatureStore
+from fraudguard.benchmark.indexed_store import ClassSupport, IndexedFeatureStore
 from fraudguard.benchmark.matrix_store import materialize_partition
 from fraudguard.benchmark.metrics import evaluate_cohorts, summarize_fold_stability
 from fraudguard.benchmark.native_runner import run_native_fit
@@ -30,13 +30,14 @@ DATASET_NAMES = {"ulb-creditcard-v3": "ulb", "paysim-v2": "paysim",
                  "ibm-aml-hi-small-v8": "ibm_hi_small"}
 
 
-def training_class_weight_ratio(fit_support: tuple[int, int], policy: str) -> float:
+def training_class_weight_ratio(fit_support: ClassSupport, policy: str) -> float:
     """Use negative/positive support from the fit partition only."""
-    negative, positive = fit_support
-    if (type(negative) is not int or type(positive) is not int
-        or negative < 1 or positive < 1 or policy not in {"none", "training_ratio"}):
+    if (not isinstance(fit_support, ClassSupport)
+        or not fit_support.has_both_classes
+        or policy not in {"none", "training_ratio"}):
         raise ValueError("Invalid fit-only class weighting request")
-    return negative / positive if policy == "training_ratio" else 1.0
+    return (fit_support.negative / fit_support.positive
+            if policy == "training_ratio" else 1.0)
 
 
 def _source_rows(dataset_id: str, path: Path, source_sha: str):
@@ -140,10 +141,13 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                 ):
                     matrices[role] = materialize_partition(
                         store, fitted, store.iter_bucket_rows(*window),
-                        row_count=sum(support), label_for_row=store.label_for_row,
+                        row_count=support.total, label_for_row=store.label_for_row,
                         role=role, output_dir=matrix_dir,
                         max_matrix_mb=approval.max_scratch_mb,
                     )
+                    if (matrices[role].positive != support.positive
+                        or matrices[role].negative != support.negative):
+                        raise RuntimeError("Frozen class support differs from model labels")
                 fold_report = {"number": fold.number, "class_support": asdict(fold),
                                "feature_names": fitted.feature_names, "models": {}}
                 for family, config in configs.items():
@@ -171,6 +175,11 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                                             approval.max_scratch_mb),
                         python_executable=python_executable, approval=approval,
                     )
+                    for role, matrix in matrices.items():
+                        if result.report.get("class_support", {}).get(role) != {
+                            "positive": matrix.positive, "negative": matrix.negative,
+                        }:
+                            raise RuntimeError("Native label support differs from matrix manifest")
                     history = TrainingHistoryIndex.from_indexed_metadata(
                         dataset_id, receipt.source_file_sha256,
                         store.iter_bucket_metadata(fold.fit_window[0],
