@@ -101,6 +101,27 @@ def test_execution_approval_rejects_wrong_models_and_unbounded_values():
         ExecutionApproval.model_validate({**record.model_dump(), "max_workers": 100})
 
 
+def test_execution_approval_requires_exactly_one_private_execution_location(tmp_path):
+    manifest = _manifest()
+    record = _approval(manifest)
+    local = ExecutionApproval.model_validate({**record.model_dump(),
+                                              "kaggle_private_execution": False,
+                                              "private_local_execution": True})
+    assert local.private_local_execution and not local.kaggle_private_execution
+    path = tmp_path / "private-local-approval.json"
+    path.write_text(local.model_dump_json(), encoding="utf-8")
+    assert load_execution_approval(
+        path, expected_record_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        manifest=manifest, code_revision=CODE_SHA, split_config_id=SPLIT_SHA,
+        source_file_sha256=FILE_SHA, expected_source_rows=12,
+    ) == local
+    for kaggle, private_local in ((False, False), (True, True)):
+        with pytest.raises(ValueError, match="Incomplete"):
+            ExecutionApproval.model_validate({**record.model_dump(),
+                                              "kaggle_private_execution": kaggle,
+                                              "private_local_execution": private_local})
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_nonfinite_search_parameters_and_weights_fail_closed(value):
     with pytest.raises(ValueError):

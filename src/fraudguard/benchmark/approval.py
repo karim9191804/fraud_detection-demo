@@ -33,6 +33,7 @@ class ExecutionApproval(BaseModel):
     legal_clearance_reference: str
     acquisition_lineage_reference: str
     kaggle_private_execution: bool
+    private_local_execution: bool = False
 
     @model_validator(mode="after")
     def validate_record(self) -> "ExecutionApproval":
@@ -48,7 +49,7 @@ class ExecutionApproval(BaseModel):
                 self.owner_approval_reference, self.legal_clearance_reference,
                 self.acquisition_lineage_reference,
             ))
-            or not self.kaggle_private_execution):
+            or self.kaggle_private_execution == self.private_local_execution):
             raise ValueError("Incomplete research execution authorization")
         return self
 
