@@ -38,15 +38,26 @@ def build(revision: str, output: Path) -> None:
     if not output.is_relative_to(ROOT / "data") or output.exists():
         raise ValueError("Choose a new ignored output under this workspace's data directory")
     checkout = output.with_suffix("")
-    if checkout.exists():
-        raise FileExistsError(checkout)
+    source_bare = output.with_name(output.stem + "_source.git")
+    if checkout.exists() or source_bare.exists():
+        raise FileExistsError("Bundle checkout or local filtered source already exists")
     checkout.parent.mkdir(parents=True, exist_ok=True)
-    source_url = ROOT.resolve().as_uri()
-    _git("clone", "--depth", "1", "--single-branch", "--no-checkout",
-         "--branch", "feature/v2-kaggle-training-execution", source_url, str(checkout))
+    _git("clone", "--bare", "--depth", "1", "--single-branch",
+         "--branch", "feature/v2-kaggle-training-execution",
+         ROOT.resolve().as_uri(), str(source_bare))
+    _git("config", "uploadpack.allowFilter", "true", cwd=source_bare)
+    _git("clone", "--filter=blob:none", "--depth", "1", "--single-branch",
+         "--no-checkout", "--branch", "feature/v2-kaggle-training-execution",
+         source_bare.as_uri(), str(checkout))
     _git("sparse-checkout", "set", "--no-cone", *SPARSE_PATHS, cwd=checkout)
     _git("checkout", "--detach", revision, cwd=checkout)
     _git("remote", "remove", "origin", cwd=checkout)
+    excluded_blob = subprocess.run(
+        ("git", "cat-file", "-e", "HEAD:outputs/models/xgboost_aml.json"),
+        cwd=checkout, capture_output=True, check=False,
+    )
+    if excluded_blob.returncode == 0:
+        raise RuntimeError("Excluded V1 artifact blob remains in the filtered checkout")
     if _git("rev-parse", "HEAD", cwd=checkout) != revision:
         raise RuntimeError("Detached checkout revision mismatch")
     if _git("status", "--porcelain", cwd=checkout):
