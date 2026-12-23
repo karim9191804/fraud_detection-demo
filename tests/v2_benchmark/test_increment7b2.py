@@ -27,6 +27,11 @@ from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
 from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
 from fraudguard.benchmark.scalable import ScalableFeatureConfig
 from fraudguard.datasets.manifest import DatasetManifest
+from scripts.build_increment6_artifacts import (
+    DATASETS,
+    license_review_status,
+    read_profile,
+)
 
 ROOT = Path(__file__).parents[2]
 DATASET = "ulb-creditcard-v3"
@@ -85,6 +90,28 @@ def test_scoped_ulb_rights_review_does_not_open_public_execution(tmp_path):
             source_file_sha256=manifest.file_sha256["creditcard.csv"],
             expected_source_rows=284807,
         )
+
+
+def test_manifest_generation_requires_the_exact_verified_ulb_v3_profile():
+    data = DATASETS[DATASET]
+    profile = read_profile(DATASET)
+    assert profile is not None
+    assert license_review_status(DATASET, data, profile) == "APPROVED"
+    assert license_review_status(DATASET, data, None) == "PENDING"
+    for field, value in (
+        ("dataset_id", "another-dataset"),
+        ("file_name", "different.csv"),
+        ("file_sha256", "0" * 64),
+        ("file_bytes", profile["file_bytes"] + 1),
+        ("rows", profile["rows"] + 1),
+    ):
+        assert license_review_status(DATASET, data, {**profile, field: value}) == "PENDING"
+    assert license_review_status(DATASET, {**data, "version": 4}, profile) == "PENDING"
+    assert license_review_status(DATASET, {**data, "kaggle_ref": "another/source"},
+                                 profile) == "PENDING"
+    for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
+        assert license_review_status(dataset, DATASETS[dataset],
+                                     read_profile(dataset)) == "PENDING"
 
 
 def _approval(manifest: DatasetManifest) -> ExecutionApproval:
