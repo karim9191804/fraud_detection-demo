@@ -35,6 +35,20 @@ CODE_SHA = "b" * 40
 SPLIT_SHA = "c" * 64
 
 
+def test_experiment_requirements_have_one_authoritative_specification():
+    legacy = (ROOT / "requirements-benchmark.optional.txt").read_text(encoding="utf-8")
+    active = (ROOT / "requirements-ml-experiment.txt").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/v2-foundation-ci.yml").read_text(
+        encoding="utf-8"
+    )
+    legacy_lines = [line.strip() for line in legacy.splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")]
+    assert legacy_lines == ["-r requirements-ml-experiment.txt"]
+    assert "requirements-ml-experiment.txt" in workflow
+    assert "xgboost==3.1.3" in active
+    assert "lightgbm==4.7.0" in active
+
+
 def _manifest():
     path = ROOT / "configs/datasets/manifests/ulb-creditcard-v3.json"
     manifest = DatasetManifest.model_validate_json(path.read_text(encoding="utf-8"))

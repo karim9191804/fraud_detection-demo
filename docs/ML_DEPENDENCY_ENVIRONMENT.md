@@ -1,6 +1,6 @@
 # Increment 7B.2 optional ML environment
 
-The local experiment environment is ignored `data/ml-venv` on Windows/Python 3.11.9. It is separate from the foundation `.venv`. The project was installed editable into that environment; no optional ML library was installed into the foundation environment. The reproducible direct pins are in `requirements-ml-experiment.txt`.
+The local experiment environment is ignored `data/ml-venv` on Windows/Python 3.11.9. It is separate from the foundation `.venv`. The project was installed editable into that environment; no optional ML library was installed into the foundation environment. The authoritative reviewed ML pins are in `requirements-ml-experiment.txt`, which is also installed by the CI `ml-smoke` job. The legacy `requirements-benchmark.optional.txt` delegates to that file; it no longer declares conflicting versions. CatBoost remains a lazy optional benchmark interface and is not part of the validated 7B.2 XGBoost/LightGBM environment.
 
 | Package | Verified local version |
 | --- | --- |
