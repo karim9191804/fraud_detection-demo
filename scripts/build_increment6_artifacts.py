@@ -281,7 +281,11 @@ def manifests() -> None:
             "manifest_version": "1", "dataset_id": identifier,
             "kaggle_ref": data["kaggle_ref"], "kaggle_version": data["version"],
             "original_source_url": data["source"], "license_name": data["license"],
-            "license_review": "PENDING",
+            # ULB v3 has a separate, scoped private-research decision in
+            # docs/ULB_INTERNAL_RESEARCH_LICENSE_REVIEW.md. This flag alone
+            # never permits execution without an external approval record.
+            "license_review": ("APPROVED" if identifier == "ulb-creditcard-v3"
+                               else "PENDING"),
             "access_status": "FILES_VERIFIED" if profile else "METADATA_ONLY",
             "file_sha256": ({profile["file_name"]: profile["file_sha256"]} if profile else {}),
             "contract": data["contract"], "mapping_version": "1",

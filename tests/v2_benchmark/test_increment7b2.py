@@ -51,8 +51,40 @@ def test_experiment_requirements_have_one_authoritative_specification():
 
 def _manifest():
     path = ROOT / "configs/datasets/manifests/ulb-creditcard-v3.json"
-    manifest = DatasetManifest.model_validate_json(path.read_text(encoding="utf-8"))
-    return manifest.model_copy(update={"license_review": "APPROVED"})
+    return DatasetManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def test_scoped_ulb_rights_review_does_not_open_public_execution(tmp_path):
+    manifest = _manifest()
+    assert manifest.license_review == "APPROVED"
+    assert manifest.kaggle_ref == "mlg-ulb/creditcardfraud"
+    assert manifest.kaggle_version == 3
+    assert manifest.file_sha256["creditcard.csv"] == (
+        "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+    )
+    windows = load_candidate_window_profile(
+        ROOT / "configs/benchmark/windows/ulb.v1.json"
+    )
+    assert not windows.execution_approved
+    for family in ("xgboost", "lightgbm"):
+        config = BoostingRunConfig.model_validate_json((
+            ROOT / "configs/benchmark/training" / f"ulb_{family}.v1.json"
+        ).read_text(encoding="utf-8"))
+        assert config.run_mode == "DISABLED"
+    for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
+        other = DatasetManifest.model_validate_json((
+            ROOT / "configs/datasets/manifests" / f"{dataset}.json"
+        ).read_text(encoding="utf-8"))
+        assert other.license_review == "PENDING"
+    with pytest.raises(FileNotFoundError):
+        load_execution_approval(
+            tmp_path / "missing-external-approval.json",
+            expected_record_sha256="0" * 64,
+            manifest=manifest, code_revision=CODE_SHA,
+            split_config_id=windows.identity,
+            source_file_sha256=manifest.file_sha256["creditcard.csv"],
+            expected_source_rows=284807,
+        )
 
 
 def _approval(manifest: DatasetManifest) -> ExecutionApproval:
