@@ -691,6 +691,45 @@ def test_dataset_execution_policy_preserves_ulb_and_gates_paysim_ibm(
     _require_dataset_execution_policy("paysim-v2", "a" * 64)
 
 
+def test_paysim_controller_accepts_verified_launcher_ancestor(monkeypatch):
+    from fraudguard.benchmark import approved_pipeline
+
+    controller_pid = 987_654
+    launcher_pid = 876_543
+    monkeypatch.setenv("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE", "a" * 64)
+    monkeypatch.setenv("FRAUDGUARD_RESEARCH_CONTROLLER_PID", str(controller_pid))
+    monkeypatch.setattr(approved_pipeline.os, "getppid", lambda: launcher_pid)
+    parent_chain = (SimpleNamespace(pid=launcher_pid),
+                    SimpleNamespace(pid=controller_pid))
+    fake_psutil = SimpleNamespace(
+        Error=RuntimeError,
+        Process=lambda _pid: SimpleNamespace(parents=lambda: parent_chain),
+    )
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+
+    approved_pipeline._require_dataset_execution_policy("paysim-v2", "a" * 64)
+
+
+def test_paysim_controller_rejects_unrelated_or_uninspectable_parent(monkeypatch):
+    from fraudguard.benchmark import approved_pipeline
+
+    monkeypatch.setenv("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE", "a" * 64)
+    monkeypatch.setenv("FRAUDGUARD_RESEARCH_CONTROLLER_PID", "987654")
+    monkeypatch.setattr(approved_pipeline.os, "getppid", lambda: 876543)
+    parent_chain = (SimpleNamespace(pid=876543), SimpleNamespace(pid=765432))
+    fake_psutil = SimpleNamespace(
+        Error=RuntimeError,
+        Process=lambda _pid: SimpleNamespace(parents=lambda: parent_chain),
+    )
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+    with pytest.raises(PermissionError, match="aggregate controller"):
+        approved_pipeline._require_dataset_execution_policy("paysim-v2", "a" * 64)
+
+    fake_psutil.Process = lambda _pid: (_ for _ in ()).throw(RuntimeError("missing"))
+    with pytest.raises(PermissionError, match="aggregate controller"):
+        approved_pipeline._require_dataset_execution_policy("paysim-v2", "a" * 64)
+
+
 def test_ulb_pipeline_still_reaches_source_gate_and_ibm_stays_blocked(
     tmp_path, monkeypatch,
 ):

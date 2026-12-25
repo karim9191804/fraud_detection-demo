@@ -34,6 +34,21 @@ DATASET_NAMES = {"ulb-creditcard-v3": "ulb", "paysim-v2": "paysim",
                  "ibm-aml-hi-small-v8": "ibm_hi_small"}
 
 
+def _controller_is_ancestor(controller_pid: int) -> bool:
+    """Accept the supervised Windows venv launcher between controller and worker."""
+    if controller_pid == os.getppid():
+        return True
+    try:
+        import psutil
+    except ImportError:
+        return False
+    try:
+        return any(parent.pid == controller_pid
+                   for parent in psutil.Process(os.getpid()).parents())
+    except (psutil.Error, OSError, ValueError):
+        return False
+
+
 def _require_dataset_execution_policy(dataset_id: str,
                                       controller_nonce: str | None) -> None:
     """Keep ULB's approved path, require PaySim supervision, gate future IBM."""
@@ -43,9 +58,11 @@ def _require_dataset_execution_policy(dataset_id: str,
         raise PermissionError("IBM AML needs a separately reviewed execution policy")
     if dataset_id != "paysim-v2":
         raise ValueError("Unapproved benchmark dataset")
+    controller_pid = os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_PID", "")
     if (type(controller_nonce) is not str or len(controller_nonce) != 64
         or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE") != controller_nonce
-        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_PID") != str(os.getppid())):
+        or not controller_pid.isdecimal() or int(controller_pid) < 1
+        or not _controller_is_ancestor(int(controller_pid))):
         raise PermissionError("PaySim research requires the aggregate controller")
 
 
