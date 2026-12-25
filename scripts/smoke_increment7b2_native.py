@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -15,7 +16,12 @@ from fraudguard.benchmark.execution_runtime import (  # noqa: E402
     run_bounded_worker,
 )
 from fraudguard.benchmark.native_runner import run_native_fit  # noqa: E402
-from fraudguard.benchmark.real_estimators import NativeFitRequest  # noqa: E402
+from fraudguard.benchmark.real_estimators import (  # noqa: E402
+    NativeFitRequest,
+    predict_saved_native,
+)
+from fraudguard.benchmark.research_supervision import ResearchRunSupervisor  # noqa: E402
+from fraudguard.datasets.manifest import sha256_file  # noqa: E402
 
 
 def _fixture(folder: Path) -> dict[str, Path]:
@@ -66,6 +72,15 @@ def _run(family: str, root: Path) -> dict:
             or report["reload_max_abs_error"] > 1e-8
             or report["validation_metrics"]["observations"] != 30):
             raise RuntimeError("Actual estimator smoke validation failed")
+        loaded = predict_saved_native(
+            family, request.model_path, np.load(request.validation_x),
+            tree_count=report["best_iteration"],
+            feature_names=request.feature_names,
+            expected_sha256=sha256_file(request.model_path),
+        )
+        if not np.allclose(loaded, report["validation_probabilities"],
+                           atol=1e-8, rtol=0):
+            raise RuntimeError("Saved native inference differs from validation")
         return {"family": family, "version": report["library_version"],
                 "best_iteration": report["best_iteration"],
                 "average_precision": report["validation_metrics"]["average_precision"],
@@ -76,9 +91,70 @@ def _run(family: str, root: Path) -> dict:
                 "probabilities": report["validation_probabilities"]}
 
 
+def _early_stopped_xgboost(root: Path) -> None:
+    """Prove the saved full booster must be bounded to its validated range."""
+    import xgboost as xgb
+
+    with TemporaryDirectory(prefix="xgboost-early-", dir=root) as directory:
+        folder = Path(directory)
+        paths = _fixture(folder)
+        early_labels = np.load(paths["early_y"])
+        np.save(paths["early_y"], 1 - early_labels)
+        request = NativeFitRequest(
+            family="xgboost", device="cpu", seed=17, workers=2, rounds=30,
+            early_stopping_rounds=5, class_weight_ratio=1.0,
+            feature_names=("signal", "related", "noise"),
+            train_x=paths["train_x"], train_y=paths["train_y"],
+            early_x=paths["early_x"], early_y=paths["early_y"],
+            validation_x=paths["validation_x"], validation_y=paths["validation_y"],
+            model_path=folder / "candidate.json", result_path=folder / "result.json",
+            hyperparameters={"learning_rate": 0.2},
+        )
+        report = run_native_fit(
+            request, scratch=folder, limits=WorkerLimits(150, 1024, 128),
+            synthetic_fixture=True,
+        ).report
+        model = xgb.Booster(model_file=str(request.model_path))
+        if model.num_boosted_rounds() <= report["best_iteration"]:
+            raise RuntimeError("Synthetic fixture did not trigger early stopping")
+        matrix = np.load(request.validation_x)
+        bounded = predict_saved_native(
+            "xgboost", request.model_path, matrix,
+            tree_count=report["best_iteration"],
+            feature_names=request.feature_names,
+            expected_sha256=sha256_file(request.model_path),
+        )
+        default = model.predict(xgb.DMatrix(matrix, feature_names=["f0", "f1", "f2"]))
+        if (not np.allclose(bounded, report["validation_probabilities"],
+                            atol=1e-8, rtol=0)
+            or np.allclose(default, bounded, atol=1e-8, rtol=0)):
+            raise RuntimeError("XGBoost best-tree inference contract failed")
+
+
 def main() -> None:
     scratch = ROOT / "data" / "experiments" / "increment7b2_smoke"
     scratch.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="supervisor-", dir=scratch) as directory:
+        folder = Path(directory)
+        output = folder / "output"
+        supervisor = ResearchRunSupervisor(folder / "locks", output,
+                                           "synthetic-only", "f" * 64,
+                                           interval_seconds=0.01)
+        supervisor.acquire()
+        output.mkdir()
+        supervisor.start()
+        time.sleep(0.05)
+        supervisor.finish()
+        trace = [json.loads(line) for line in (
+            output / "resource-trace.jsonl"
+        ).read_text(encoding="utf-8").splitlines()]
+        required = {"available_physical_ram_bytes", "parent_rss_bytes",
+                    "worker_rss_bytes", "aggregate_rss_bytes", "scratch_bytes"}
+        if (not any(item["event"] == "SAMPLE" and required <= item.keys()
+                    for item in trace)
+            or trace[-1]["event"] != "COMPLETED"
+            or supervisor.lock_path.exists()):
+            raise RuntimeError("Native research supervision smoke failed")
     with TemporaryDirectory(prefix="limits-", dir=scratch) as directory:
         folder = Path(directory)
         try:
@@ -99,6 +175,7 @@ def main() -> None:
         else:
             raise RuntimeError("Process-tree RSS budget was not enforced")
     summaries = []
+    _early_stopped_xgboost(scratch)
     for family in ("xgboost", "lightgbm"):
         first = _run(family, scratch)
         second = _run(family, scratch)

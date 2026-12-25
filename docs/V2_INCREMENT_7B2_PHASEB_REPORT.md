@@ -1,5 +1,7 @@
 # Increment 7B.2 Phase B — execution checkpoint
 
+This document is the historical pre-execution checkpoint from 2026-12-22. The authorized private ULB run was subsequently completed; current results, artifact identities and validation limitations are recorded in [ML_TRAINING_RESULTS.md](ML_TRAINING_RESULTS.md) and [MODEL_ARTIFACT_INVENTORY.md](MODEL_ARTIFACT_INVENTORY.md). Statements below about fitting being blocked describe the earlier checkpoint only.
+
 ## Runtime correction after the private preflight
 
 The conflicting legacy `requirements-benchmark.optional.txt` now delegates to the authoritative `requirements-ml-experiment.txt` used by Python 3.11 local validation and CI; no model package was upgraded. An offline `pip --dry-run --no-index` check resolved all listed versions from the existing environment. The source compatibility message and execution guide now point to that same specification. The foundation Python support range is unchanged.

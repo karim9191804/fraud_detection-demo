@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from fraudguard.benchmark.indexed_store import ClassSupport, IndexedFeatureStore
 from fraudguard.benchmark.native_runner import run_native_fit
 from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
 from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
+from fraudguard.benchmark.research_supervision import ResearchRunSupervisor
 from fraudguard.benchmark.scalable import ScalableFeatureConfig
 from fraudguard.datasets.manifest import DatasetManifest
 from scripts.build_increment6_artifacts import (
@@ -32,6 +34,7 @@ from scripts.build_increment6_artifacts import (
     license_review_status,
     read_profile,
 )
+from scripts.export_increment7b2_validation import align_outer_predictions
 
 ROOT = Path(__file__).parents[2]
 DATASET = "ulb-creditcard-v3"
@@ -112,6 +115,90 @@ def test_manifest_generation_requires_the_exact_verified_ulb_v3_profile():
     for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
         assert license_review_status(dataset, DATASETS[dataset],
                                      read_profile(dataset)) == "PENDING"
+
+
+def test_saved_outer_predictions_keep_source_identity_and_holdout_seal():
+    seen = set()
+    result = tuple(align_outer_predictions(
+        ((2, 12, 1), (3, 12, 0)), (0.9, 0.1), (0.8, 0.2),
+        fold=1, holdout_start=42, seen=seen,
+    ))
+    assert [item["source_row"] for item in result] == [2, 3]
+    assert [item["label"] for item in result] == [1, 0]
+    with pytest.raises(ValueError, match="identity"):
+        tuple(align_outer_predictions(((2, 18, 1),), (0.9,), (0.8,),
+                                      fold=2, holdout_start=42, seen=seen))
+    with pytest.raises(ValueError, match="identity"):
+        tuple(align_outer_predictions(((4, 42, 1),), (0.9,), (0.8,),
+                                      fold=2, holdout_start=42, seen=set()))
+    with pytest.raises(ValueError, match="count"):
+        tuple(align_outer_predictions(((4, 18, 1),), (0.9,), (),
+                                      fold=2, holdout_start=42, seen=set()))
+
+
+def test_research_supervisor_rejects_duplicate_runs_and_persists_trace(tmp_path):
+    def snapshot(_directory):
+        return {"available_physical_ram_bytes": 1000,
+                "parent_rss_bytes": 200, "worker_rss_bytes": 100,
+                "aggregate_rss_bytes": 300, "scratch_bytes": 50}
+
+    first_dir = tmp_path / "first"
+    first = ResearchRunSupervisor(tmp_path / "locks", first_dir, DATASET,
+                                  FILE_SHA, interval_seconds=0.01,
+                                  snapshot=snapshot)
+    first.acquire()
+    first_dir.mkdir()
+    first.start()
+    time.sleep(0.03)
+    second = ResearchRunSupervisor(tmp_path / "locks", tmp_path / "second",
+                                   DATASET, FILE_SHA, snapshot=snapshot)
+    with pytest.raises(RuntimeError, match="already active"):
+        second.acquire()
+    assert not second.output_dir.exists()
+    first.finish()
+    events = [json.loads(line) for line in (
+        first_dir / "resource-trace.jsonl"
+    ).read_text(encoding="utf-8").splitlines()]
+    assert events[0]["event"] == "STARTED"
+    assert any(item["event"] == "SAMPLE" and
+               item["aggregate_rss_bytes"] == 300 for item in events)
+    assert events[-1]["event"] == "COMPLETED"
+    assert events[-1]["exit_status"] == 0
+    assert all(item["execution_id"] == first.execution_id for item in events)
+    assert not first.lock_path.exists()
+
+    failed_dir = tmp_path / "failed"
+    failed = ResearchRunSupervisor(tmp_path / "locks", failed_dir, DATASET,
+                                   FILE_SHA, snapshot=snapshot)
+    failed.acquire()
+    failed_dir.mkdir()
+    failed.start()
+    failed.finish(RuntimeError("synthetic failure"))
+    tail = json.loads((failed_dir / "resource-trace.jsonl").read_text(
+        encoding="utf-8").splitlines()[-1])
+    assert tail["event"] == "FAILED"
+    assert tail["exit_status"] == 1
+    assert tail["failure_type"] == "RuntimeError"
+    assert not failed.lock_path.exists()
+
+    broken_dir = tmp_path / "broken-monitor"
+    def broken_snapshot(_directory):
+        raise OSError("synthetic monitoring failure")
+
+    broken = ResearchRunSupervisor(tmp_path / "locks", broken_dir, DATASET,
+                                   FILE_SHA, interval_seconds=0.01,
+                                   snapshot=broken_snapshot)
+    broken.acquire()
+    broken_dir.mkdir()
+    broken.start()
+    time.sleep(0.03)
+    with pytest.raises(RuntimeError, match="resource trace failed"):
+        broken.finish()
+    broken_tail = json.loads((broken_dir / "resource-trace.jsonl").read_text(
+        encoding="utf-8").splitlines()[-1])
+    assert broken_tail["event"] == "FAILED"
+    assert broken_tail["exit_status"] == 1
+    assert not broken.lock_path.exists()
 
 
 def _approval(manifest: DatasetManifest) -> ExecutionApproval:

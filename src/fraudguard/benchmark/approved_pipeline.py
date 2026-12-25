@@ -23,6 +23,7 @@ from fraudguard.benchmark.native_runner import run_native_fit
 from fraudguard.benchmark.pipeline import BoostingRunConfig
 from fraudguard.benchmark.preprocessing import PreprocessConfig, fit_for_rows_indexed
 from fraudguard.benchmark.real_estimators import NativeFitRequest
+from fraudguard.benchmark.research_supervision import ResearchRunSupervisor
 from fraudguard.benchmark.scalable import ScalableFeatureConfig
 from fraudguard.datasets.manifest import DatasetManifest, sha256_file
 
@@ -98,8 +99,18 @@ def execute_approved_research(dataset_id: str, source: Path, *,
         or shutil.disk_usage(output_dir.parent).free
         < approval.max_scratch_mb * 1024 * 1024):
         raise RuntimeError("Private output path or scratch budget unavailable")
-    output_dir.mkdir(parents=True)
+    supervisor = ResearchRunSupervisor(
+        root / "data/experiments/.locks", output_dir, dataset_id,
+        windows.source_file_sha256,
+    )
+    supervisor.acquire()
     try:
+        output_dir.mkdir(parents=True)
+        (output_dir / "INCOMPLETE_RUN").write_text(
+            "Execution in progress; no candidate may be promoted.\n",
+            encoding="utf-8",
+        )
+        supervisor.start()
         with IndexedFeatureStore(output_dir / "features.sqlite3", dataset_id,
                                  windows.source_file_sha256) as store:
             receipt = store.ingest(
@@ -111,6 +122,7 @@ def execute_approved_research(dataset_id: str, source: Path, *,
             )
             plan = plan_disk_temporal(store, windows)
             report = {"status": "RESEARCH_CANDIDATE_ONLY", "dataset_id": dataset_id,
+                      "execution_id": supervisor.execution_id,
                       "code_revision": code_revision,
                       "dataset_manifest_id": manifest.identity,
                       "source_file_sha256": receipt.source_file_sha256,
@@ -214,13 +226,25 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                     for fold in report["folds"]
                 )) for family in configs
             }
+    except BaseException as error:
+        if output_dir.is_dir():
+            (output_dir / "INCOMPLETE_RUN").write_text(
+                "Run failed; no candidate may be promoted. Inspect private logs.\n",
+                encoding="utf-8",
+            )
+        supervisor.finish(error)
+        raise
+    else:
+        try:
+            supervisor.finish()
             (output_dir / "research-report.json").write_text(
                 json.dumps(report, sort_keys=True, indent=2, default=str), encoding="utf-8",
             )
-            return report
-    except BaseException:
-        (output_dir / "INCOMPLETE_RUN").write_text(
-            "Run failed; no candidate may be promoted. Inspect private logs.\n",
-            encoding="utf-8",
-        )
-        raise
+            (output_dir / "INCOMPLETE_RUN").unlink()
+        except BaseException:
+            (output_dir / "INCOMPLETE_RUN").write_text(
+                "Final publication failed; no candidate may be promoted.\n",
+                encoding="utf-8",
+            )
+            raise
+        return report
