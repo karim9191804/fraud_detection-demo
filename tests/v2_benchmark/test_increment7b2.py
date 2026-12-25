@@ -13,6 +13,7 @@ from fraudguard.benchmark.approval import ExecutionApproval, load_execution_appr
 from fraudguard.benchmark.approved_pipeline import (
     execute_approved_research,
     training_class_weight_ratio,
+    write_outer_predictions,
 )
 from fraudguard.benchmark.cold_start import TrainingHistoryIndex
 from fraudguard.benchmark.contracts import HEADERS, adapt_row
@@ -28,7 +29,7 @@ from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
 from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
 from fraudguard.benchmark.research_supervision import ResearchRunSupervisor
 from fraudguard.benchmark.scalable import ScalableFeatureConfig
-from fraudguard.datasets.manifest import DatasetManifest
+from fraudguard.datasets.manifest import DatasetManifest, sha256_file
 from scripts.build_increment6_artifacts import (
     DATASETS,
     license_review_status,
@@ -79,7 +80,7 @@ def test_scoped_ulb_rights_review_does_not_open_public_execution(tmp_path):
             ROOT / "configs/benchmark/training" / f"ulb_{family}.v1.json"
         ).read_text(encoding="utf-8"))
         assert config.run_mode == "DISABLED"
-    for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
+    for dataset in ("ibm-aml-hi-small-v8",):
         other = DatasetManifest.model_validate_json((
             ROOT / "configs/datasets/manifests" / f"{dataset}.json"
         ).read_text(encoding="utf-8"))
@@ -112,9 +113,49 @@ def test_manifest_generation_requires_the_exact_verified_ulb_v3_profile():
     assert license_review_status(DATASET, {**data, "version": 4}, profile) == "PENDING"
     assert license_review_status(DATASET, {**data, "kaggle_ref": "another/source"},
                                  profile) == "PENDING"
-    for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
+    for dataset in ("ibm-aml-hi-small-v8",):
         assert license_review_status(dataset, DATASETS[dataset],
                                      read_profile(dataset)) == "PENDING"
+
+
+def test_scoped_paysim_research_review_preserves_execution_gate(tmp_path):
+    dataset = "paysim-v2"
+    manifest = DatasetManifest.model_validate_json((
+        ROOT / "configs/datasets/manifests/paysim-v2.json"
+    ).read_text(encoding="utf-8"))
+    profile = read_profile(dataset)
+    assert profile is not None
+    assert manifest.license_review == "APPROVED"
+    assert manifest.kaggle_ref == "ealaxi/paysim1"
+    assert manifest.kaggle_version == 2
+    assert manifest.file_sha256[profile["file_name"]] == profile["file_sha256"]
+    assert license_review_status(dataset, DATASETS[dataset], profile) == "APPROVED"
+    for field, value in (("file_sha256", "0" * 64),
+                         ("rows", profile["rows"] - 1),
+                         ("file_bytes", profile["file_bytes"] - 1)):
+        assert license_review_status(dataset, DATASETS[dataset],
+                                     {**profile, field: value}) == "PENDING"
+    assert license_review_status(dataset, {**DATASETS[dataset], "version": 3},
+                                 profile) == "PENDING"
+    windows = load_candidate_window_profile(
+        ROOT / "configs/benchmark/windows/paysim.v1.json"
+    )
+    assert not windows.execution_approved
+    assert len(windows.validation_windows) == 5
+    for family in ("xgboost", "lightgbm"):
+        config = BoostingRunConfig.model_validate_json((
+            ROOT / "configs/benchmark/training" / f"paysim_{family}.v1.json"
+        ).read_text(encoding="utf-8"))
+        assert config.run_mode == "DISABLED"
+    with pytest.raises(FileNotFoundError):
+        load_execution_approval(
+            tmp_path / "missing-paysim-approval.json",
+            expected_record_sha256="0" * 64,
+            manifest=manifest, code_revision=CODE_SHA,
+            split_config_id=windows.identity,
+            source_file_sha256=profile["file_sha256"],
+            expected_source_rows=profile["rows"],
+        )
 
 
 def test_saved_outer_predictions_keep_source_identity_and_holdout_seal():
@@ -134,6 +175,30 @@ def test_saved_outer_predictions_keep_source_identity_and_holdout_seal():
     with pytest.raises(ValueError, match="count"):
         tuple(align_outer_predictions(((4, 18, 1),), (0.9,), (),
                                       fold=2, holdout_start=42, seen=set()))
+
+
+def test_private_outer_prediction_export_is_atomic_and_source_linked(tmp_path):
+    path = tmp_path / "xgboost-outer-validation.jsonl"
+    metadata = ((2, 4, 1, ("C1", "D1")), (3, 4, 0, ("C2", "D2")))
+    manifest = write_outer_predictions(
+        path, fold_number=1, metadata=metadata, probabilities=(0.9, 0.1),
+    )
+    assert manifest == {"file": path.name, "rows": 2,
+                        "sha256": sha256_file(path)}
+    assert [json.loads(line) for line in path.read_text(
+        encoding="utf-8").splitlines()] == [
+            {"source_row": 2, "fold": 1, "label": 1, "probability": 0.9},
+            {"source_row": 3, "fold": 1, "label": 0, "probability": 0.1},
+        ]
+    with pytest.raises(ValueError, match="export request"):
+        write_outer_predictions(path, fold_number=1, metadata=metadata,
+                                probabilities=(0.9, 0.1))
+    bad = tmp_path / "invalid.jsonl"
+    with pytest.raises(ValueError, match="row"):
+        write_outer_predictions(bad, fold_number=2, metadata=metadata,
+                                probabilities=(0.9, float("nan")))
+    assert not bad.exists()
+    assert not bad.with_name(bad.name + ".partial").exists()
 
 
 def test_research_supervisor_rejects_duplicate_runs_and_persists_trace(tmp_path):

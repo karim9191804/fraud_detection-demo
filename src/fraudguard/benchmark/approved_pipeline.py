@@ -2,6 +2,7 @@
 
 import csv
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,37 @@ def _source_rows(dataset_id: str, path: Path, source_sha: str):
             raise ValueError("Unverified public benchmark source schema")
         yield from iter_adapt_rows(dataset_id, header,
                                    (tuple(row) for row in reader), source_sha)
+
+
+def write_outer_predictions(path: Path, *, fold_number: int,
+                            metadata: tuple, probabilities: tuple[float, ...]) -> dict:
+    """Bind private outer scores to stable source rows without publishing partial output."""
+    if (type(fold_number) is not int or fold_number < 1
+        or path.exists() or not metadata or len(metadata) != len(probabilities)):
+        raise ValueError("Invalid outer-validation export request")
+    pending = path.with_name(path.name + ".partial")
+    if pending.exists():
+        raise ValueError("Unresolved partial outer-validation export")
+    try:
+        with pending.open("w", encoding="utf-8", newline="\n") as output:
+            for (source_row, _source_time, label, _grouping), score in zip(
+                metadata, probabilities, strict=True
+            ):
+                if (type(source_row) is not int or source_row < 2
+                    or type(label) is not int or label not in (0, 1)
+                    or type(score) is not float or not math.isfinite(score)
+                    or not 0 <= score <= 1):
+                    raise ValueError("Invalid outer-validation row")
+                output.write(json.dumps({"source_row": source_row,
+                                         "fold": fold_number, "label": label,
+                                         "probability": score},
+                                        sort_keys=True, separators=(",", ":")) + "\n")
+        pending.replace(path)
+        return {"file": path.name, "rows": len(metadata),
+                "sha256": sha256_file(path)}
+    except BaseException:
+        pending.unlink(missing_ok=True)
+        raise
 
 
 def execute_approved_research(dataset_id: str, source: Path, *,
@@ -199,17 +231,25 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                     )
                     metadata = tuple(store.iter_bucket_metadata(*fold.validation_window))
                     probabilities = tuple(result.report["validation_probabilities"])
-                    if len(metadata) != len(probabilities):
+                    if (len(metadata) != len(probabilities)
+                        or len(metadata) != fold.validation_support.total
+                        or fold.validation_window[1] >= plan.holdout_window[0]):
                         raise RuntimeError("Validation prediction/source identity mismatch")
                     cohorts = tuple(history.classify_identity(time_bin, grouping).cohorts
                                     for _, time_bin, _, grouping in metadata)
                     cohort_metrics = evaluate_cohorts(
                         tuple(label for _, _, label, _ in metadata), probabilities, cohorts,
                     )
+                    prediction_manifest = write_outer_predictions(
+                        fold_dir / f"{family}-outer-validation.jsonl",
+                        fold_number=fold.number, metadata=metadata,
+                        probabilities=probabilities,
+                    )
                     fold_report["models"][family] = {
                         "validation_metrics": result.report["validation_metrics"],
                         "cohort_metrics": cohort_metrics,
                         "model_sha256": sha256_file(request.model_path),
+                        "outer_predictions": prediction_manifest,
                         "preprocessing_sha256": sha256_file(
                             fold_dir / "preprocessing.json"),
                         "model_bytes": result.report["model_bytes"],

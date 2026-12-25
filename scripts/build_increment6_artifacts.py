@@ -153,19 +153,34 @@ def read_profile(identifier: str) -> dict | None:
 
 
 def license_review_status(identifier: str, data: dict, profile: dict | None) -> str:
-    """Keep the ULB research decision bound to its verified v3 source bytes."""
-    if identifier != "ulb-creditcard-v3" or profile is None:
-        return "PENDING"
-    expected = {
-        "dataset_id": "ulb-creditcard-v3",
-        "file_name": "creditcard.csv",
-        "file_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
-        "file_bytes": 150828752,
-        "rows": 284807,
+    """Bind each scoped internal research review to measured source bytes."""
+    reviews = {
+        "ulb-creditcard-v3": (
+            "mlg-ulb/creditcardfraud", 3, "ODbL plus Database Contents License",
+            "creditcard.csv",
+            "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+            150828752, 284807,
+        ),
+        "paysim-v2": (
+            "ealaxi/paysim1", 2, "CC BY-SA 4.0",
+            "PS_20174392719_1491204439457_log.csv",
+            "16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b",
+            493534783, 6362620,
+        ),
     }
-    if (data.get("kaggle_ref") != "mlg-ulb/creditcardfraud"
-        or type(data.get("version")) is not int or data["version"] != 3
-        or data.get("license") != "ODbL plus Database Contents License"
+    if identifier not in reviews or profile is None:
+        return "PENDING"
+    reference, version, license_name, filename, fingerprint, size, rows = reviews[identifier]
+    expected = {
+        "dataset_id": identifier,
+        "file_name": filename,
+        "file_sha256": fingerprint,
+        "file_bytes": size,
+        "rows": rows,
+    }
+    if (data.get("kaggle_ref") != reference
+        or type(data.get("version")) is not int or data["version"] != version
+        or data.get("license") != license_name
         or any(profile.get(key) != value for key, value in expected.items())
         or any(type(profile.get(key)) is not int for key in ("file_bytes", "rows"))):
         return "PENDING"

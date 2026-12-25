@@ -1,5 +1,7 @@
 # Increment 7B.2 Phase B dataset execution approval status
 
+Current update (2026-12-25): the first ULB private research baseline completed and PR #15 was merged into `v2/swiss-banking`; its holdout remains sealed. PaySim's exact local source and archive were reverified, and the [scoped internal private-research license review](PAYSIM_INTERNAL_RESEARCH_LICENSE_REVIEW.md) now supports `license_review=APPROVED` for the pinned PaySim bytes. **PaySim fitting is still blocked** pending exact-SHA technical review, an approved resource envelope and a separately supplied dataset-specific `ExecutionApproval` digest. IBM remains pending. The table and ULB pre-fit checkpoint below are the historical 2026-12-22 snapshot.
+
 Technical review snapshot: 2026-12-22. The three pre-existing local CSVs were rehashed, their headers checked and physical rows counted read-only; `INCREMENT7B2_SOURCE_PREFLIGHT.json` remained unchanged. ULB version 3 was subsequently reacquired and verified byte-for-byte on 2026-12-23; the PaySim and IBM version numbers remain manifest declarations. Public availability or a license label alone does not constitute training approval. The ULB manifest is now internally reviewed for private research only; the other dataset manifests remain `license_review=PENDING`.
 
 | Dataset / publisher | Manifest version; verified local SHA-256 | Displayed terms and research-use assessment | Attribution, redistribution and derived-artifact question | Commercial status / decision |
