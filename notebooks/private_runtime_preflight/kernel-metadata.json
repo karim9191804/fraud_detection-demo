@@ -1,0 +1,14 @@
+{
+  "id": "jamelbettaieb/fraudguard-v2-private-runtime-preflight",
+  "title": "FraudGuard V2 Private Runtime Preflight",
+  "code_file": "runtime_preflight.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

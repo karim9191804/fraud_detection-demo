@@ -27,11 +27,11 @@ jobs:
       - name: Verify installed dependencies
         run: python -m pip check
       - name: Lint V2
-        run: python -m ruff check src/fraudguard tests/v2_foundation tests/v2_contract tests/v2_features tests/v2_evaluation tests/v2_banking tests/v2_mapping tests/v2_datasets tests/v2_benchmark scripts/build_increment6_artifacts.py scripts/profile_increment6_data.py scripts/analyze_increment6_temporal.py scripts/build_increment7a_registry.py scripts/build_increment7a_notebooks.py scripts/benchmark_increment7b1_synthetic.py scripts/build_increment7b2_notebooks.py scripts/preflight_increment7b2_sources.py scripts/preflight_increment7b2_windows.py scripts/smoke_increment7b2_native.py scripts/smoke_increment7b2_pipeline.py
+        run: python -m ruff check src/fraudguard tests/v2_foundation tests/v2_contract tests/v2_features tests/v2_evaluation tests/v2_banking tests/v2_mapping tests/v2_datasets tests/v2_benchmark scripts/build_increment6_artifacts.py scripts/profile_increment6_data.py scripts/analyze_increment6_temporal.py scripts/build_increment7a_registry.py scripts/build_increment7a_notebooks.py scripts/benchmark_increment7b1_synthetic.py scripts/build_increment7b2_notebooks.py scripts/build_increment7b2_offline_bundle.py scripts/preflight_increment7b2_sources.py scripts/preflight_increment7b2_windows.py scripts/export_increment7b2_validation.py scripts/smoke_increment7b2_native.py scripts/smoke_increment7b2_pipeline.py
       - name: Test V2
         run: python -m pytest tests/v2_foundation tests/v2_contract tests/v2_features tests/v2_evaluation tests/v2_banking tests/v2_mapping tests/v2_datasets tests/v2_benchmark -q
       - name: Compile V2
-        run: python -m compileall -q src/fraudguard
+        run: python -m compileall -q src/fraudguard scripts/export_increment7b2_validation.py
       - name: Check prohibited tracked paths (not a full secret scan)
         run: |
           if git ls-files | grep -E '(^|/)(\.env|mcp\.json|kaggle\.json)$'; then

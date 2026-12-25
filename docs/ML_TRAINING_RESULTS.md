@@ -1,9 +1,19 @@
-# Increment 7B.2 public benchmark results
+# Increment 7B.2 private research benchmark results
 
-| Dataset | XGBoost | LightGBM | Reason |
-| --- | --- | --- | --- |
-| ULB card fraud | NOT RUN | NOT RUN | Dataset-specific owner/legal training approval and Kaggle runtime verification pending. |
-| PaySim | NOT RUN | NOT RUN | Dataset-specific owner/legal training approval and full-scale resource verification pending. |
-| IBM HI-Small synthetic AML | NOT RUN | NOT RUN | Owner/legal approval, source acquisition-lineage attestation and full-scale resource verification pending. |
+The first ULB v3 private local baseline completed on the reviewed training-code revision `44cdc4d58d32668a7e92e1980931cd570b9db885`. Five chronological XGBoost fits and five LightGBM fits produced ten private candidate artifacts. The final holdout is sealed and unevaluated. These are restricted retrospective research results, not bank-certified or production metrics.
 
-No public-dataset model performance comparison, fitted artifact, outer-fold result, holdout result, threshold or calibration result exists. The synthetic scores in `REAL_ESTIMATOR_VALIDATION_REPORT.md` are functional smoke-test evidence only. The final holdout is reserved for Increment 7C and remains unevaluated.
+| Dataset | XGBoost mean outer Average Precision | LightGBM mean outer Average Precision | Status |
+| --- | ---: | ---: | --- |
+| ULB card fraud v3 | 0.7634877845 | 0.2166466345 | Ten fixed-baseline fits complete; independent final acceptance and PR merge pending. |
+| PaySim | NOT RUN | NOT RUN | Separate dataset-specific approval pending. |
+| IBM HI-Small synthetic AML | NOT RUN | NOT RUN | Separate approval and acquisition lineage pending. |
+
+The original private `fold-*/{xgboost,lightgbm}-result.json` files retain each outer-validation probability vector and metric report. A separate ignored export now joins **194,415** outer-validation rows to source-row IDs, fold IDs, labels, both model probabilities, model SHA-256 values, preprocessing SHA-256 values and temporal identity. Its manifest and JSONL live under `data/experiments/ulb_validation_export_44cdc4d/`; the JSONL SHA-256 is `185d0a98263536d8f74d6fa1011a2f771fe65d5f4de043d11de18164d8d3e092`. The export reconstructed validation matrices from the completed feature store, reloaded all ten models with their selected tree counts, matched every original probability within `1e-8`, and recomputed reported Average Precision and confusion matrices. It did not access the final holdout or fit a model. These private predictions are not included in public Git or the review ZIP.
+
+XGBoost's native `best_iteration` is zero-based. The recorded `best_iteration` field is **the count** (`native best_iteration + 1`), used as the exclusive upper bound of `iteration_range=(0, count)` for outer validation and reload. The five saved full boosters contain 185, 365, 300, 316 and 400 trees, whereas validated scores use 155, 335, 270, 286 and 370 trees. Unbounded default prediction on those files can differ. The shared saved-model inference interface now requires the validated tree count, feature schema and model hash. Future serving and feature explanations must pass that same count; neither is approved for production here.
+
+LightGBM serializes only its selected 2, 6, 28, 1 and 24 trees. The inner chronological stop uses `binary_logloss`, as documented for the original baseline, while outer model comparison uses shared Average Precision. `scale_pos_weight` is the training-only negative/positive ratio and is passed once; the training `Dataset` has no additional sample weights. All five LightGBM artifacts reloaded with zero reported probability difference. The low Average Precision is therefore an observed baseline result; the exact causal contribution of the log-loss stop, class imbalance and fixed configuration cannot be established without a separately approved experiment. No extra tuning or fit was performed.
+
+The completed run retained per-worker RSS, scratch, elapsed time and return codes, with observed maxima of 369,422,336 bytes RSS, 351,852,083 bytes scratch and about 9.812 seconds per native fit. It did **not** retain a continuous outer-supervisor memory trace. The original Increment 7B.2 acceptance criteria required resource measurements but did not explicitly require that trace; this is a documented monitoring limitation, not a reason to repeat the ten valid fits. Future runs persist an exclusive execution identity, timestamped parent/worker/aggregate RSS, free RAM, scratch, completion or failure status and details. The isolated duplicate attempt remains `INCOMPLETE_RUN` and is never a candidate.
+
+The ULB baseline has no account/customer identifier, so account-level Cold Start is unsupported. The outer predictions may support later calibration and comparison, but using the same folds to choose a model and report an unbiased performance estimate for that choice would be invalid. Increment 7C must maintain a separate evaluation boundary; the sealed holdout remains unavailable until its authorized one-time evaluation. No commercial, bank-grade or production readiness is claimed.

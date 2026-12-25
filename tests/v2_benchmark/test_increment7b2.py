@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -25,8 +26,15 @@ from fraudguard.benchmark.indexed_store import ClassSupport, IndexedFeatureStore
 from fraudguard.benchmark.native_runner import run_native_fit
 from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
 from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
+from fraudguard.benchmark.research_supervision import ResearchRunSupervisor
 from fraudguard.benchmark.scalable import ScalableFeatureConfig
 from fraudguard.datasets.manifest import DatasetManifest
+from scripts.build_increment6_artifacts import (
+    DATASETS,
+    license_review_status,
+    read_profile,
+)
+from scripts.export_increment7b2_validation import align_outer_predictions
 
 ROOT = Path(__file__).parents[2]
 DATASET = "ulb-creditcard-v3"
@@ -35,10 +43,162 @@ CODE_SHA = "b" * 40
 SPLIT_SHA = "c" * 64
 
 
+def test_experiment_requirements_have_one_authoritative_specification():
+    legacy = (ROOT / "requirements-benchmark.optional.txt").read_text(encoding="utf-8")
+    active = (ROOT / "requirements-ml-experiment.txt").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/v2-foundation-ci.yml").read_text(
+        encoding="utf-8"
+    )
+    legacy_lines = [line.strip() for line in legacy.splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")]
+    assert legacy_lines == ["-r requirements-ml-experiment.txt"]
+    assert "requirements-ml-experiment.txt" in workflow
+    assert "xgboost==3.1.3" in active
+    assert "lightgbm==4.7.0" in active
+
+
 def _manifest():
     path = ROOT / "configs/datasets/manifests/ulb-creditcard-v3.json"
-    manifest = DatasetManifest.model_validate_json(path.read_text(encoding="utf-8"))
-    return manifest.model_copy(update={"license_review": "APPROVED"})
+    return DatasetManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def test_scoped_ulb_rights_review_does_not_open_public_execution(tmp_path):
+    manifest = _manifest()
+    assert manifest.license_review == "APPROVED"
+    assert manifest.kaggle_ref == "mlg-ulb/creditcardfraud"
+    assert manifest.kaggle_version == 3
+    assert manifest.file_sha256["creditcard.csv"] == (
+        "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+    )
+    windows = load_candidate_window_profile(
+        ROOT / "configs/benchmark/windows/ulb.v1.json"
+    )
+    assert not windows.execution_approved
+    for family in ("xgboost", "lightgbm"):
+        config = BoostingRunConfig.model_validate_json((
+            ROOT / "configs/benchmark/training" / f"ulb_{family}.v1.json"
+        ).read_text(encoding="utf-8"))
+        assert config.run_mode == "DISABLED"
+    for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
+        other = DatasetManifest.model_validate_json((
+            ROOT / "configs/datasets/manifests" / f"{dataset}.json"
+        ).read_text(encoding="utf-8"))
+        assert other.license_review == "PENDING"
+    with pytest.raises(FileNotFoundError):
+        load_execution_approval(
+            tmp_path / "missing-external-approval.json",
+            expected_record_sha256="0" * 64,
+            manifest=manifest, code_revision=CODE_SHA,
+            split_config_id=windows.identity,
+            source_file_sha256=manifest.file_sha256["creditcard.csv"],
+            expected_source_rows=284807,
+        )
+
+
+def test_manifest_generation_requires_the_exact_verified_ulb_v3_profile():
+    data = DATASETS[DATASET]
+    profile = read_profile(DATASET)
+    assert profile is not None
+    assert license_review_status(DATASET, data, profile) == "APPROVED"
+    assert license_review_status(DATASET, data, None) == "PENDING"
+    for field, value in (
+        ("dataset_id", "another-dataset"),
+        ("file_name", "different.csv"),
+        ("file_sha256", "0" * 64),
+        ("file_bytes", profile["file_bytes"] + 1),
+        ("rows", profile["rows"] + 1),
+    ):
+        assert license_review_status(DATASET, data, {**profile, field: value}) == "PENDING"
+    assert license_review_status(DATASET, {**data, "version": 4}, profile) == "PENDING"
+    assert license_review_status(DATASET, {**data, "kaggle_ref": "another/source"},
+                                 profile) == "PENDING"
+    for dataset in ("paysim-v2", "ibm-aml-hi-small-v8"):
+        assert license_review_status(dataset, DATASETS[dataset],
+                                     read_profile(dataset)) == "PENDING"
+
+
+def test_saved_outer_predictions_keep_source_identity_and_holdout_seal():
+    seen = set()
+    result = tuple(align_outer_predictions(
+        ((2, 12, 1), (3, 12, 0)), (0.9, 0.1), (0.8, 0.2),
+        fold=1, holdout_start=42, seen=seen,
+    ))
+    assert [item["source_row"] for item in result] == [2, 3]
+    assert [item["label"] for item in result] == [1, 0]
+    with pytest.raises(ValueError, match="identity"):
+        tuple(align_outer_predictions(((2, 18, 1),), (0.9,), (0.8,),
+                                      fold=2, holdout_start=42, seen=seen))
+    with pytest.raises(ValueError, match="identity"):
+        tuple(align_outer_predictions(((4, 42, 1),), (0.9,), (0.8,),
+                                      fold=2, holdout_start=42, seen=set()))
+    with pytest.raises(ValueError, match="count"):
+        tuple(align_outer_predictions(((4, 18, 1),), (0.9,), (),
+                                      fold=2, holdout_start=42, seen=set()))
+
+
+def test_research_supervisor_rejects_duplicate_runs_and_persists_trace(tmp_path):
+    def snapshot(_directory):
+        return {"available_physical_ram_bytes": 1000,
+                "parent_rss_bytes": 200, "worker_rss_bytes": 100,
+                "aggregate_rss_bytes": 300, "scratch_bytes": 50}
+
+    first_dir = tmp_path / "first"
+    first = ResearchRunSupervisor(tmp_path / "locks", first_dir, DATASET,
+                                  FILE_SHA, interval_seconds=0.01,
+                                  snapshot=snapshot)
+    first.acquire()
+    first_dir.mkdir()
+    first.start()
+    time.sleep(0.03)
+    second = ResearchRunSupervisor(tmp_path / "locks", tmp_path / "second",
+                                   DATASET, FILE_SHA, snapshot=snapshot)
+    with pytest.raises(RuntimeError, match="already active"):
+        second.acquire()
+    assert not second.output_dir.exists()
+    first.finish()
+    events = [json.loads(line) for line in (
+        first_dir / "resource-trace.jsonl"
+    ).read_text(encoding="utf-8").splitlines()]
+    assert events[0]["event"] == "STARTED"
+    assert any(item["event"] == "SAMPLE" and
+               item["aggregate_rss_bytes"] == 300 for item in events)
+    assert events[-1]["event"] == "COMPLETED"
+    assert events[-1]["exit_status"] == 0
+    assert all(item["execution_id"] == first.execution_id for item in events)
+    assert not first.lock_path.exists()
+
+    failed_dir = tmp_path / "failed"
+    failed = ResearchRunSupervisor(tmp_path / "locks", failed_dir, DATASET,
+                                   FILE_SHA, snapshot=snapshot)
+    failed.acquire()
+    failed_dir.mkdir()
+    failed.start()
+    failed.finish(RuntimeError("synthetic failure"))
+    tail = json.loads((failed_dir / "resource-trace.jsonl").read_text(
+        encoding="utf-8").splitlines()[-1])
+    assert tail["event"] == "FAILED"
+    assert tail["exit_status"] == 1
+    assert tail["failure_type"] == "RuntimeError"
+    assert not failed.lock_path.exists()
+
+    broken_dir = tmp_path / "broken-monitor"
+    def broken_snapshot(_directory):
+        raise OSError("synthetic monitoring failure")
+
+    broken = ResearchRunSupervisor(tmp_path / "locks", broken_dir, DATASET,
+                                   FILE_SHA, interval_seconds=0.01,
+                                   snapshot=broken_snapshot)
+    broken.acquire()
+    broken_dir.mkdir()
+    broken.start()
+    time.sleep(0.03)
+    with pytest.raises(RuntimeError, match="resource trace failed"):
+        broken.finish()
+    broken_tail = json.loads((broken_dir / "resource-trace.jsonl").read_text(
+        encoding="utf-8").splitlines()[-1])
+    assert broken_tail["event"] == "FAILED"
+    assert broken_tail["exit_status"] == 1
+    assert not broken.lock_path.exists()
 
 
 def _approval(manifest: DatasetManifest) -> ExecutionApproval:
@@ -85,6 +245,27 @@ def test_execution_approval_rejects_wrong_models_and_unbounded_values():
         ExecutionApproval.model_validate({**record.model_dump(), "allowed_models": ()})
     with pytest.raises(ValueError):
         ExecutionApproval.model_validate({**record.model_dump(), "max_workers": 100})
+
+
+def test_execution_approval_requires_exactly_one_private_execution_location(tmp_path):
+    manifest = _manifest()
+    record = _approval(manifest)
+    local = ExecutionApproval.model_validate({**record.model_dump(),
+                                              "kaggle_private_execution": False,
+                                              "private_local_execution": True})
+    assert local.private_local_execution and not local.kaggle_private_execution
+    path = tmp_path / "private-local-approval.json"
+    path.write_text(local.model_dump_json(), encoding="utf-8")
+    assert load_execution_approval(
+        path, expected_record_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        manifest=manifest, code_revision=CODE_SHA, split_config_id=SPLIT_SHA,
+        source_file_sha256=FILE_SHA, expected_source_rows=12,
+    ) == local
+    for kaggle, private_local in ((False, False), (True, True)):
+        with pytest.raises(ValueError, match="Incomplete"):
+            ExecutionApproval.model_validate({**record.model_dump(),
+                                              "kaggle_private_execution": kaggle,
+                                              "private_local_execution": private_local})
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])

@@ -10,7 +10,7 @@
   "kaggle_ref": "mlg-ulb/creditcardfraud",
   "kaggle_version": 3,
   "license_name": "ODbL plus Database Contents License",
-  "license_review": "PENDING",
+  "license_review": "APPROVED",
   "limitations": [
     "Seconds since first sample; no absolute date or availability",
     "Per-row currency absent",

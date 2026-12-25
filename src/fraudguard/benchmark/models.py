@@ -67,7 +67,7 @@ class BenchmarkModel:
         try:
             estimator_class = getattr(import_module(module_name), class_name)
         except (ImportError, AttributeError) as error:
-            raise RuntimeError("Install requirements-benchmark.optional.txt separately") from error
+            raise RuntimeError("Install requirements-ml-experiment.txt separately") from error
         params = dict(self.config.hyperparameters)
         if self.config.model_name == "logistic_regression":
             params.update(random_state=self.config.seed, max_iter=500,

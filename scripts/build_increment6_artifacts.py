@@ -152,6 +152,26 @@ def read_profile(identifier: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
+def license_review_status(identifier: str, data: dict, profile: dict | None) -> str:
+    """Keep the ULB research decision bound to its verified v3 source bytes."""
+    if identifier != "ulb-creditcard-v3" or profile is None:
+        return "PENDING"
+    expected = {
+        "dataset_id": "ulb-creditcard-v3",
+        "file_name": "creditcard.csv",
+        "file_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+        "file_bytes": 150828752,
+        "rows": 284807,
+    }
+    if (data.get("kaggle_ref") != "mlg-ulb/creditcardfraud"
+        or type(data.get("version")) is not int or data["version"] != 3
+        or data.get("license") != "ODbL plus Database Contents License"
+        or any(profile.get(key) != value for key, value in expected.items())
+        or any(type(profile.get(key)) is not int for key in ("file_bytes", "rows"))):
+        return "PENDING"
+    return "APPROVED"
+
+
 def write_csv(path: Path, headers: tuple[str, ...], rows: list[dict]) -> None:
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=headers, lineterminator="\n")
@@ -281,7 +301,9 @@ def manifests() -> None:
             "manifest_version": "1", "dataset_id": identifier,
             "kaggle_ref": data["kaggle_ref"], "kaggle_version": data["version"],
             "original_source_url": data["source"], "license_name": data["license"],
-            "license_review": "PENDING",
+            # The scoped ULB research decision is source-specific. This flag
+            # alone never permits fitting without an external approval record.
+            "license_review": license_review_status(identifier, data, profile),
             "access_status": "FILES_VERIFIED" if profile else "METADATA_ONLY",
             "file_sha256": ({profile["file_name"]: profile["file_sha256"]} if profile else {}),
             "contract": data["contract"], "mapping_version": "1",

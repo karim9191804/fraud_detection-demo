@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fraudguard.benchmark.metrics import evaluate_binary
+from fraudguard.datasets.manifest import sha256_file
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,50 @@ def _load_labels(path: Path, *, rows: int):
     return labels
 
 
+def predict_saved_native(family: Literal["xgboost", "lightgbm"], model_path: Path,
+                         matrix, *, tree_count: int, feature_names: tuple[str, ...],
+                         expected_sha256: str):
+    """Infer with exactly the validated tree count, including after model reload."""
+    import numpy as np
+
+    if (family not in ("xgboost", "lightgbm")
+        or type(tree_count) is not int or tree_count < 1
+        or not feature_names or len(set(feature_names)) != len(feature_names)
+        or len(expected_sha256) != 64
+        or sha256_file(model_path) != expected_sha256):
+        raise ValueError("Unverified native model or tree selection")
+    values = np.asarray(matrix, dtype="float32")
+    if (values.ndim != 2 or values.shape[1] != len(feature_names)
+        or not np.isfinite(values).all()):
+        raise ValueError("Invalid saved-model feature matrix")
+    native_names = [f"f{index}" for index in range(len(feature_names))]
+    if family == "xgboost":
+        import xgboost as xgb
+
+        model = xgb.Booster(model_file=str(model_path))
+        if (model.num_boosted_rounds() < tree_count
+            or model.feature_names != native_names):
+            raise ValueError("XGBoost artifact differs from validated feature schema")
+        probabilities = model.predict(
+            xgb.DMatrix(values, feature_names=native_names),
+            iteration_range=(0, tree_count),
+        )
+    else:
+        import lightgbm as lgb
+
+        model = lgb.Booster(model_file=str(model_path))
+        if (model.num_trees() < tree_count
+            or model.feature_name() != native_names):
+            raise ValueError("LightGBM artifact differs from validated feature schema")
+        probabilities = model.predict(values, num_iteration=tree_count)
+    result = np.asarray(probabilities, dtype="float64")
+    if (result.shape != (len(values),)
+        or not np.isfinite(result).all()
+        or not ((result >= 0) & (result <= 1)).all()):
+        raise RuntimeError("Invalid reloaded native probabilities")
+    return result
+
+
 def fit_native(request: NativeFitRequest) -> dict:
     """Fit on train, stop on inner chronology, evaluate outer validation only."""
     import numpy as np
@@ -140,8 +185,6 @@ def fit_native(request: NativeFitRequest) -> dict:
         outer = xgb.DMatrix(validation_x, feature_names=native_names)
         probabilities = model.predict(outer, iteration_range=(0, best_iteration))
         model.save_model(request.model_path)
-        loaded = xgb.Booster(model_file=str(request.model_path))
-        reloaded = loaded.predict(outer, iteration_range=(0, best_iteration))
     else:
         import lightgbm as lgb
 
@@ -159,8 +202,12 @@ def fit_native(request: NativeFitRequest) -> dict:
         best_iteration = int(model.best_iteration)
         probabilities = model.predict(validation_x, num_iteration=best_iteration)
         model.save_model(str(request.model_path), num_iteration=best_iteration)
-        loaded = lgb.Booster(model_file=str(request.model_path))
-        reloaded = loaded.predict(validation_x, num_iteration=best_iteration)
+
+    reloaded = predict_saved_native(
+        request.family, request.model_path, validation_x,
+        tree_count=best_iteration, feature_names=request.feature_names,
+        expected_sha256=sha256_file(request.model_path),
+    )
 
     probabilities = np.asarray(probabilities, dtype="float64")
     reloaded = np.asarray(reloaded, dtype="float64")
