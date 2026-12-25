@@ -73,7 +73,20 @@ def _rss_bytes(pid: int) -> int:
 
 
 def _scratch_bytes(path: Path) -> int:
-    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+    """Count existing scratch files while workers rotate temporary directories."""
+    def on_error(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    total = 0
+    for directory, _subdirs, filenames in os.walk(path, onerror=on_error):
+        for name in filenames:
+            try:
+                total += (Path(directory) / name).stat().st_size
+            except FileNotFoundError:
+                # The worker may have removed its completed temporary file.
+                pass
+    return total
 
 
 def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,

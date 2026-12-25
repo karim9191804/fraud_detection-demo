@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -22,7 +23,11 @@ from fraudguard.benchmark.disk_temporal import (
     load_candidate_window_profile,
     plan_disk_temporal,
 )
-from fraudguard.benchmark.execution_runtime import WorkerLimits, run_bounded_worker
+from fraudguard.benchmark.execution_runtime import (
+    WorkerLimits,
+    _scratch_bytes,
+    run_bounded_worker,
+)
 from fraudguard.benchmark.indexed_store import ClassSupport, IndexedFeatureStore
 from fraudguard.benchmark.native_runner import run_native_fit
 from fraudguard.benchmark.pipeline import BoostingRunConfig, library_parameters
@@ -199,6 +204,19 @@ def test_private_outer_prediction_export_is_atomic_and_source_linked(tmp_path):
                                 probabilities=(0.9, float("nan")))
     assert not bad.exists()
     assert not bad.with_name(bad.name + ".partial").exists()
+
+
+def test_scratch_monitor_tolerates_disappearing_worker_temporary_paths(
+    tmp_path, monkeypatch,
+):
+    (tmp_path / "kept").write_bytes(b"abc")
+
+    def disappearing_walk(_path, *, onerror):
+        onerror(FileNotFoundError("completed temporary directory"))
+        yield str(tmp_path), [], ["kept", "already-removed"]
+
+    monkeypatch.setattr(os, "walk", disappearing_walk)
+    assert _scratch_bytes(tmp_path) == 3
 
 
 def test_research_supervisor_rejects_duplicate_runs_and_persists_trace(tmp_path):
