@@ -204,6 +204,27 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                 and available_ram < limits.min_available_ram_mb * 1024 * 1024):
                 raise MemoryError("Available physical RAM safety floor breached")
             time.sleep(0.1)
+        elapsed = time.monotonic() - started
+        if not scratch.is_dir():
+            raise RuntimeError("Supervised scratch directory disappeared")
+        final_scratch = _scratch_bytes(scratch)
+        peak_scratch = max(peak_scratch, final_scratch)
+        final_available_ram = (_available_ram_bytes()
+                               if limits.min_available_ram_mb else None)
+        if trace_file is not None:
+            trace_file.write(json.dumps({
+                "event": "FINAL", "elapsed_seconds": elapsed,
+                "peak_process_tree_rss_bytes": peak_rss,
+                "scratch_bytes": final_scratch,
+                "available_physical_ram_bytes": final_available_ram,
+            }, sort_keys=True) + "\n")
+            trace_file.flush()
+            peak_scratch = max(peak_scratch, _scratch_bytes(scratch))
+        if peak_scratch > limits.max_scratch_mb * 1024 * 1024:
+            raise RuntimeError("Supervised process scratch budget exceeded")
+        if (final_available_ram is not None
+            and final_available_ram < limits.min_available_ram_mb * 1024 * 1024):
+            raise MemoryError("Available physical RAM safety floor breached")
         if psutil is not None:
             for item in known_children.values():
                 try:
@@ -213,7 +234,10 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                     pass
         if process.returncode != 0:
             raise RuntimeError(f"Native worker failed with exit code {process.returncode}")
-        return WorkerResult(time.monotonic() - started, peak_rss, peak_scratch,
+        elapsed = time.monotonic() - started
+        if elapsed > limits.max_seconds:
+            raise TimeoutError("Supervised process deadline exceeded")
+        return WorkerResult(elapsed, peak_rss, peak_scratch,
                             process.returncode)
     except BaseException:
         if psutil is not None:

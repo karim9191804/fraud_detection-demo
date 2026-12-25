@@ -476,6 +476,141 @@ def test_worker_deadline_and_resource_failure_kill_process(tmp_path):
                            limits=WorkerLimits(10, 512, 1))
 
 
+def test_short_worker_final_scratch_breach_is_rejected(tmp_path):
+    writer = ("import pathlib,sys; "
+              "pathlib.Path(sys.argv[1]).write_bytes(b'x' * (2 * 1024 * 1024))")
+    with pytest.raises(RuntimeError, match="scratch budget"):
+        run_bounded_worker((sys.executable, "-c", writer,
+                            str(tmp_path / "short-worker-output")),
+                           scratch=tmp_path, limits=WorkerLimits(10, 512, 1))
+
+
+def test_final_scratch_check_records_peak_and_kills_known_descendant(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import execution_runtime
+
+    class ShortProcess:
+        pid = 12345
+        returncode = 0
+        polls = 0
+
+        def poll(self):
+            self.polls += 1
+            return None if self.polls == 1 else 0
+
+        def wait(self):
+            return 0
+
+    class Child:
+        pid = 23456
+        killed = False
+
+        def memory_info(self):
+            return SimpleNamespace(rss=100)
+
+        def kill(self):
+            self.killed = True
+
+    class Root:
+        def children(self, recursive):
+            assert recursive
+            return [child]
+
+        def memory_info(self):
+            return SimpleNamespace(rss=100)
+
+    child = Child()
+    process = ShortProcess()
+    fake_psutil = SimpleNamespace(Process=lambda _pid: Root(),
+                                  NoSuchProcess=type("NoSuchProcess", (Exception,), {}),
+                                  wait_procs=lambda _children, timeout: None)
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+    monkeypatch.setattr(execution_runtime.subprocess, "Popen",
+                        lambda *_args, **_kwargs: process)
+    scans = 0
+
+    def final_burst(_path):
+        nonlocal scans
+        scans += 1
+        return 0 if scans == 1 else 2 * 1024 * 1024
+
+    monkeypatch.setattr(execution_runtime, "_scratch_bytes", final_burst)
+    trace_path = tmp_path / "trace.jsonl"
+    with pytest.raises(RuntimeError, match="scratch budget"):
+        run_bounded_worker((sys.executable, "synthetic-short-worker"),
+                           scratch=tmp_path, limits=WorkerLimits(10, 512, 1),
+                           trace_path=trace_path, require_process_tree=True)
+    trace = [json.loads(line) for line in trace_path.read_text(
+        encoding="utf-8").splitlines()]
+    assert trace[-1]["event"] == "FINAL"
+    assert trace[-1]["scratch_bytes"] == 2 * 1024 * 1024
+    assert child.killed
+
+
+def test_final_elapsed_deadline_is_enforced_after_short_worker_exit(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import execution_runtime
+
+    class ShortProcess:
+        pid = 12345
+        returncode = 0
+        polls = 0
+
+        def poll(self):
+            self.polls += 1
+            return None if self.polls == 1 else 0
+
+        def wait(self):
+            return 0
+
+    clock = iter((0.0, 0.1, 1.1, 1.2))
+    monkeypatch.setattr(execution_runtime, "time", SimpleNamespace(
+        monotonic=lambda: next(clock), sleep=lambda _seconds: None,
+    ))
+    monkeypatch.setattr(execution_runtime.subprocess, "Popen",
+                        lambda *_args, **_kwargs: ShortProcess())
+    monkeypatch.setattr(execution_runtime, "_rss_bytes", lambda _pid: 100)
+    monkeypatch.setattr(execution_runtime, "_scratch_bytes", lambda _path: 0)
+    with pytest.raises(TimeoutError, match="deadline"):
+        run_bounded_worker((sys.executable, "synthetic-short-worker"),
+                           scratch=tmp_path, limits=WorkerLimits(1, 512, 1))
+
+
+def test_final_scratch_measurement_updates_successful_worker_peak(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import execution_runtime
+
+    class ShortProcess:
+        pid = 12345
+        returncode = 0
+        polls = 0
+
+        def poll(self):
+            self.polls += 1
+            return None if self.polls == 1 else 0
+
+    process = ShortProcess()
+    monkeypatch.setattr(execution_runtime.subprocess, "Popen",
+                        lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(execution_runtime, "_rss_bytes", lambda _pid: 100)
+    scratch_sizes = iter((0, 512 * 1024, 512 * 1024))
+    monkeypatch.setattr(execution_runtime, "_scratch_bytes",
+                        lambda _path: next(scratch_sizes))
+    trace_path = tmp_path / "final-trace.jsonl"
+    result = run_bounded_worker((sys.executable, "synthetic-short-worker"),
+                                scratch=tmp_path, limits=WorkerLimits(10, 512, 1),
+                                trace_path=trace_path)
+    assert result.peak_scratch_bytes == 512 * 1024
+    assert result.return_code == 0
+    trace = [json.loads(line) for line in trace_path.read_text(
+        encoding="utf-8").splitlines()]
+    assert trace[-1]["event"] == "FINAL"
+    assert trace[-1]["scratch_bytes"] == 512 * 1024
+
+
 def test_outer_worker_requires_initial_ram_and_aborts_on_live_floor(
     tmp_path, monkeypatch,
 ):
@@ -530,8 +665,73 @@ def test_direct_public_pipeline_call_requires_aggregate_controller(
     monkeypatch.setattr(approved_pipeline, "load_execution_approval",
                         lambda *_args, **_kwargs: object())
     with pytest.raises(PermissionError, match="aggregate controller"):
-        execute_approved_research(DATASET, tmp_path / "missing.csv",
+        execute_approved_research("paysim-v2", tmp_path / "missing.csv",
                                   approval_path=tmp_path / "record.json",
+                                  approval_sha256=FILE_SHA,
+                                  output_dir=tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_dataset_execution_policy_preserves_ulb_and_gates_paysim_ibm(
+    monkeypatch,
+):
+    from fraudguard.benchmark.approved_pipeline import (
+        _require_dataset_execution_policy,
+    )
+
+    _require_dataset_execution_policy("ulb-creditcard-v3", None)
+    with pytest.raises(PermissionError, match="aggregate controller"):
+        _require_dataset_execution_policy("paysim-v2", None)
+    with pytest.raises(PermissionError, match="IBM AML"):
+        _require_dataset_execution_policy("ibm-aml-hi-small-v8", None)
+    with pytest.raises(ValueError, match="Unapproved"):
+        _require_dataset_execution_policy("unlisted-source", None)
+    monkeypatch.setenv("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE", "a" * 64)
+    monkeypatch.setenv("FRAUDGUARD_RESEARCH_CONTROLLER_PID", str(os.getppid()))
+    _require_dataset_execution_policy("paysim-v2", "a" * 64)
+
+
+def test_ulb_pipeline_still_reaches_source_gate_and_ibm_stays_blocked(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import approved_pipeline
+
+    configs = {family: BoostingRunConfig.model_validate_json((
+        ROOT / "configs/benchmark/training" / f"ulb_{family}.v1.json"
+    ).read_text(encoding="utf-8")) for family in ("xgboost", "lightgbm")}
+    synthetic_scope = SimpleNamespace(
+        allowed_models=tuple(configs),
+        model_config_ids={family: config.identity for family, config in configs.items()},
+        max_workers=2, max_training_seconds=900,
+    )
+    monkeypatch.setattr(approved_pipeline, "load_execution_approval",
+                        lambda *_args, **_kwargs: synthetic_scope)
+    monkeypatch.setattr(approved_pipeline.subprocess, "check_output",
+                        lambda args, **_kwargs: CODE_SHA if "rev-parse" in args else "")
+    with pytest.raises(ValueError, match="source file fingerprint"):
+        execute_approved_research("ulb-creditcard-v3", tmp_path / "missing.csv",
+                                  approval_path=tmp_path / "synthetic-record.json",
+                                  approval_sha256=FILE_SHA,
+                                  output_dir=tmp_path / "ulb-output")
+    with pytest.raises(PermissionError, match="IBM AML"):
+        execute_approved_research("ibm-aml-hi-small-v8",
+                                  tmp_path / "missing.csv",
+                                  approval_path=tmp_path / "synthetic-record.json",
+                                  approval_sha256=FILE_SHA,
+                                  output_dir=tmp_path / "ibm-output")
+    assert not (tmp_path / "ulb-output").exists()
+    assert not (tmp_path / "ibm-output").exists()
+
+
+@pytest.mark.parametrize("dataset_id", (
+    "ulb-creditcard-v3", "paysim-v2", "ibm-aml-hi-small-v8",
+))
+def test_missing_external_approval_fails_before_dataset_policy(
+    dataset_id, tmp_path,
+):
+    with pytest.raises(FileNotFoundError):
+        execute_approved_research(dataset_id, tmp_path / "missing.csv",
+                                  approval_path=tmp_path / "missing-approval.json",
                                   approval_sha256=FILE_SHA,
                                   output_dir=tmp_path / "output")
     assert not (tmp_path / "output").exists()

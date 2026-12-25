@@ -34,6 +34,21 @@ DATASET_NAMES = {"ulb-creditcard-v3": "ulb", "paysim-v2": "paysim",
                  "ibm-aml-hi-small-v8": "ibm_hi_small"}
 
 
+def _require_dataset_execution_policy(dataset_id: str,
+                                      controller_nonce: str | None) -> None:
+    """Keep ULB's approved path, require PaySim supervision, gate future IBM."""
+    if dataset_id == "ulb-creditcard-v3":
+        return
+    if dataset_id == "ibm-aml-hi-small-v8":
+        raise PermissionError("IBM AML needs a separately reviewed execution policy")
+    if dataset_id != "paysim-v2":
+        raise ValueError("Unapproved benchmark dataset")
+    if (type(controller_nonce) is not str or len(controller_nonce) != 64
+        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE") != controller_nonce
+        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_PID") != str(os.getppid())):
+        raise PermissionError("PaySim research requires the aggregate controller")
+
+
 def training_class_weight_ratio(fit_support: ClassSupport, policy: str) -> float:
     """Use negative/positive support from the fit partition only."""
     if (not isinstance(fit_support, ClassSupport)
@@ -120,10 +135,7 @@ def execute_approved_research(dataset_id: str, source: Path, *,
         source_file_sha256=windows.source_file_sha256,
         expected_source_rows=windows.expected_source_rows,
     )
-    if (_controller_nonce is None or len(_controller_nonce) != 64
-        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE") != _controller_nonce
-        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_PID") != str(os.getppid())):
-        raise PermissionError("Approved research requires the aggregate controller")
+    _require_dataset_execution_policy(dataset_id, _controller_nonce)
     if subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=root, text=True,
