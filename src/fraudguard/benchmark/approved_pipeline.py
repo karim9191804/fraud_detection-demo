@@ -1,8 +1,10 @@
 """Owner-gated restricted benchmark execution; the final holdout stays sealed."""
 
 import csv
+import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -53,15 +55,21 @@ def _source_rows(dataset_id: str, path: Path, source_sha: str):
 
 
 def write_outer_predictions(path: Path, *, fold_number: int,
-                            metadata: tuple, probabilities: tuple[float, ...]) -> dict:
+                            metadata: tuple, probabilities: tuple[float, ...],
+                            expected_source_row_sha256: str) -> dict:
     """Bind private outer scores to stable source rows without publishing partial output."""
     if (type(fold_number) is not int or fold_number < 1
-        or path.exists() or not metadata or len(metadata) != len(probabilities)):
+        or path.exists() or not metadata or len(metadata) != len(probabilities)
+        or type(expected_source_row_sha256) is not str
+        or len(expected_source_row_sha256) != 64
+        or any(char not in "0123456789abcdef"
+               for char in expected_source_row_sha256)):
         raise ValueError("Invalid outer-validation export request")
     pending = path.with_name(path.name + ".partial")
     if pending.exists():
         raise ValueError("Unresolved partial outer-validation export")
     try:
+        row_digest = hashlib.sha256()
         with pending.open("w", encoding="utf-8", newline="\n") as output:
             for (source_row, _source_time, label, _grouping), score in zip(
                 metadata, probabilities, strict=True
@@ -71,13 +79,17 @@ def write_outer_predictions(path: Path, *, fold_number: int,
                     or type(score) is not float or not math.isfinite(score)
                     or not 0 <= score <= 1):
                     raise ValueError("Invalid outer-validation row")
+                row_digest.update(f"{source_row}\n".encode("ascii"))
                 output.write(json.dumps({"source_row": source_row,
                                          "fold": fold_number, "label": label,
                                          "probability": score},
                                         sort_keys=True, separators=(",", ":")) + "\n")
+        if row_digest.hexdigest() != expected_source_row_sha256:
+            raise ValueError("Validation prediction/source row order mismatch")
         pending.replace(path)
         return {"file": path.name, "rows": len(metadata),
-                "sha256": sha256_file(path)}
+                "sha256": sha256_file(path),
+                "source_row_sha256": row_digest.hexdigest()}
     except BaseException:
         pending.unlink(missing_ok=True)
         raise
@@ -85,7 +97,8 @@ def write_outer_predictions(path: Path, *, fold_number: int,
 
 def execute_approved_research(dataset_id: str, source: Path, *,
                               approval_path: Path, approval_sha256: str,
-                              output_dir: Path, python_executable: Path = Path(sys.executable)
+                              output_dir: Path, python_executable: Path = Path(sys.executable),
+                              _controller_nonce: str | None = None,
                               ) -> dict:
     """Run at most one validated dataset; never score the final holdout."""
     if dataset_id not in DATASET_NAMES:
@@ -107,6 +120,10 @@ def execute_approved_research(dataset_id: str, source: Path, *,
         source_file_sha256=windows.source_file_sha256,
         expected_source_rows=windows.expected_source_rows,
     )
+    if (_controller_nonce is None or len(_controller_nonce) != 64
+        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE") != _controller_nonce
+        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_PID") != str(os.getppid())):
+        raise PermissionError("Approved research requires the aggregate controller")
     if subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=root, text=True,
@@ -244,6 +261,8 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                         fold_dir / f"{family}-outer-validation.jsonl",
                         fold_number=fold.number, metadata=metadata,
                         probabilities=probabilities,
+                        expected_source_row_sha256=(
+                            matrices["outer_validation"].source_row_sha256),
                     )
                     fold_report["models"][family] = {
                         "validation_metrics": result.report["validation_metrics"],

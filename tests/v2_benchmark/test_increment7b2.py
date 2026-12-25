@@ -3,10 +3,13 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -185,11 +188,14 @@ def test_saved_outer_predictions_keep_source_identity_and_holdout_seal():
 def test_private_outer_prediction_export_is_atomic_and_source_linked(tmp_path):
     path = tmp_path / "xgboost-outer-validation.jsonl"
     metadata = ((2, 4, 1, ("C1", "D1")), (3, 4, 0, ("C2", "D2")))
+    row_hash = hashlib.sha256(b"2\n3\n").hexdigest()
     manifest = write_outer_predictions(
         path, fold_number=1, metadata=metadata, probabilities=(0.9, 0.1),
+        expected_source_row_sha256=row_hash,
     )
     assert manifest == {"file": path.name, "rows": 2,
-                        "sha256": sha256_file(path)}
+                        "sha256": sha256_file(path),
+                        "source_row_sha256": row_hash}
     assert [json.loads(line) for line in path.read_text(
         encoding="utf-8").splitlines()] == [
             {"source_row": 2, "fold": 1, "label": 1, "probability": 0.9},
@@ -197,13 +203,23 @@ def test_private_outer_prediction_export_is_atomic_and_source_linked(tmp_path):
         ]
     with pytest.raises(ValueError, match="export request"):
         write_outer_predictions(path, fold_number=1, metadata=metadata,
-                                probabilities=(0.9, 0.1))
+                                probabilities=(0.9, 0.1),
+                                expected_source_row_sha256=row_hash)
     bad = tmp_path / "invalid.jsonl"
     with pytest.raises(ValueError, match="row"):
         write_outer_predictions(bad, fold_number=2, metadata=metadata,
-                                probabilities=(0.9, float("nan")))
+                                probabilities=(0.9, float("nan")),
+                                expected_source_row_sha256=row_hash)
     assert not bad.exists()
     assert not bad.with_name(bad.name + ".partial").exists()
+    mismatch = tmp_path / "misaligned.jsonl"
+    with pytest.raises(ValueError, match="row order mismatch"):
+        write_outer_predictions(mismatch, fold_number=1,
+                                metadata=tuple(reversed(metadata)),
+                                probabilities=(0.1, 0.9),
+                                expected_source_row_sha256=row_hash)
+    assert not mismatch.exists()
+    assert not mismatch.with_name(mismatch.name + ".partial").exists()
 
 
 def test_scratch_monitor_tolerates_disappearing_worker_temporary_paths(
@@ -458,6 +474,121 @@ def test_worker_deadline_and_resource_failure_kill_process(tmp_path):
         run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
                            scratch=tmp_path,
                            limits=WorkerLimits(10, 512, 1))
+
+
+def test_outer_worker_requires_initial_ram_and_aborts_on_live_floor(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import execution_runtime
+
+    limits = WorkerLimits(10, 512, 1, 2, 1)
+    monkeypatch.setattr(execution_runtime, "_available_ram_bytes", lambda: 0)
+    with pytest.raises(MemoryError, match="initial available"):
+        run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
+                           scratch=tmp_path, limits=limits)
+    assert not (tmp_path / "outer-trace.jsonl").exists()
+
+    values = iter((3 * 1024 * 1024, 0))
+    monkeypatch.setattr(execution_runtime, "_available_ram_bytes",
+                        lambda: next(values))
+    with pytest.raises(MemoryError, match="safety floor"):
+        run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
+                           scratch=tmp_path, limits=limits,
+                           trace_path=tmp_path / "outer-trace.jsonl")
+    trace = [json.loads(line) for line in (
+        tmp_path / "outer-trace.jsonl"
+    ).read_text(encoding="utf-8").splitlines()]
+    assert trace and trace[0]["available_physical_ram_bytes"] == 0
+
+
+def test_outer_worker_fails_closed_when_available_ram_monitor_breaks(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import execution_runtime
+
+    calls = 0
+
+    def failing_memory_monitor():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 3 * 1024 * 1024
+        raise OSError("synthetic memory monitor failure")
+
+    monkeypatch.setattr(execution_runtime, "_available_ram_bytes",
+                        failing_memory_monitor)
+    with pytest.raises(OSError, match="monitor failure"):
+        run_bounded_worker((sys.executable, "-c", "import time; time.sleep(4)"),
+                           scratch=tmp_path, limits=WorkerLimits(10, 512, 1, 2, 1))
+
+
+def test_direct_public_pipeline_call_requires_aggregate_controller(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import approved_pipeline
+
+    monkeypatch.setattr(approved_pipeline, "load_execution_approval",
+                        lambda *_args, **_kwargs: object())
+    with pytest.raises(PermissionError, match="aggregate controller"):
+        execute_approved_research(DATASET, tmp_path / "missing.csv",
+                                  approval_path=tmp_path / "record.json",
+                                  approval_sha256=FILE_SHA,
+                                  output_dir=tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_outer_controller_rejects_nonapproved_record_before_output(tmp_path):
+    from fraudguard.benchmark.research_controller import execute_supervised_paysim
+
+    draft = tmp_path / "proposal.json"
+    draft.write_text('{"status":"PROPOSED_PENDING_INDEPENDENT_REVIEW"}',
+                     encoding="utf-8")
+    run_root = ROOT / "data/experiments" / f"test-controller-{tmp_path.name}"
+    assert not run_root.exists()
+    with pytest.raises(ValueError, match="APPROVED"):
+        execute_supervised_paysim(tmp_path / "missing.csv",
+                                  approval_path=draft,
+                                  approval_sha256=hashlib.sha256(draft.read_bytes()).hexdigest(),
+                                  run_root=run_root)
+    assert not run_root.exists()
+
+
+def test_outer_controller_keeps_incomplete_marker_on_resource_failure(
+    tmp_path, monkeypatch,
+):
+    from fraudguard.benchmark import research_controller
+
+    scope = SimpleNamespace(
+        private_local_execution=True, kaggle_private_execution=False,
+        dataset_id="paysim-v2",
+        source_file_sha256=research_controller.PAYSIM_SOURCE_SHA256,
+        expected_source_rows=research_controller.PAYSIM_ROWS,
+        allowed_models=("xgboost", "lightgbm"),
+        max_rss_mb=4096, max_scratch_mb=16384,
+        max_training_seconds=900, max_workers=2,
+    )
+    monkeypatch.setattr(research_controller, "load_execution_approval",
+                        lambda *_args, **_kwargs: scope)
+    monkeypatch.setattr(research_controller.subprocess, "check_output",
+                        lambda args, **_kwargs: CODE_SHA if "rev-parse" in args else "")
+    monkeypatch.setattr(research_controller, "run_bounded_worker",
+                        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                            MemoryError("synthetic aggregate limit exceeded")))
+    run_root = ROOT / "data/experiments" / f"test-controller-{uuid.uuid4().hex}"
+    try:
+        with pytest.raises(MemoryError, match="aggregate limit"):
+            research_controller.execute_supervised_paysim(
+                tmp_path / "synthetic.csv", approval_path=tmp_path / "record.json",
+                approval_sha256=FILE_SHA, run_root=run_root,
+            )
+        assert (run_root / "INCOMPLETE_CONTROLLER").is_file()
+        assert "MemoryError" in (run_root / "controller-failure.txt").read_text(
+            encoding="utf-8"
+        )
+        assert not (run_root / "controller-result.json").exists()
+    finally:
+        if run_root.resolve().is_relative_to((ROOT / "data/experiments").resolve()):
+            shutil.rmtree(run_root, ignore_errors=True)
 
 
 def test_public_native_fit_refuses_missing_approval(tmp_path):

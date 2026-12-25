@@ -1,5 +1,6 @@
 """One-partition-at-a-time native matrices from a completed indexed feature store."""
 
+import hashlib
 import math
 import shutil
 import sqlite3
@@ -22,6 +23,7 @@ class MatrixManifest:
     feature_set_columns: int
     x_sha256: str
     y_sha256: str
+    source_row_sha256: str
     x_path: Path
     y_path: Path
 
@@ -58,6 +60,7 @@ def materialize_partition(store: IndexedFeatureStore,
     forbidden = forbidden_rows or set()
     positive = 0
     count = 0
+    row_digest = hashlib.sha256()
     try:
         x = np.lib.format.open_memmap(x_path, mode="w+", dtype="float32",
                                       shape=(row_count, len(names)))
@@ -80,6 +83,7 @@ def materialize_partition(store: IndexedFeatureStore,
             if not np.isfinite(x[count]).all():
                 raise ValueError("Float32 model matrix overflow")
             y[count] = label
+            row_digest.update(f"{row}\n".encode("ascii"))
             positive += label
             count += 1
         if count != row_count:
@@ -90,7 +94,8 @@ def materialize_partition(store: IndexedFeatureStore,
         identity_db.close()
         identity_path.unlink()
         return MatrixManifest(role, count, positive, count - positive, names, len(names),
-                              sha256_file(x_path), sha256_file(y_path), x_path, y_path)
+                              sha256_file(x_path), sha256_file(y_path),
+                              row_digest.hexdigest(), x_path, y_path)
     except BaseException:
         identity_db.close()
         identity_path.unlink(missing_ok=True)

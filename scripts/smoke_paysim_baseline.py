@@ -1,5 +1,6 @@
 """Synthetic-only PaySim source-to-native baseline with five sealed folds."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from fraudguard.benchmark.approved_pipeline import (  # noqa: E402
     training_class_weight_ratio,
+    write_outer_predictions,
 )
 from fraudguard.benchmark.cold_start import TrainingHistoryIndex  # noqa: E402
 from fraudguard.benchmark.contracts import HEADERS, adapt_row  # noqa: E402
@@ -141,6 +143,22 @@ def main() -> None:
                     != 35
                     or result.report["reload_max_abs_error"] > 1e-8):
                     raise RuntimeError("PaySim native baseline parity changed")
+                metadata = tuple(store.iter_bucket_metadata(*fold.validation_window))
+                row_digest = hashlib.sha256()
+                for source_row, _, _, _ in metadata:
+                    row_digest.update(f"{source_row}\n".encode("ascii"))
+                if (row_digest.hexdigest()
+                    != matrices["outer_validation"].source_row_sha256):
+                    raise RuntimeError("PaySim matrix/source order mismatch")
+                exported = write_outer_predictions(
+                    scratch / f"{family}-validation.jsonl", fold_number=fold.number,
+                    metadata=metadata,
+                    probabilities=tuple(result.report["validation_probabilities"]),
+                    expected_source_row_sha256=(
+                        matrices["outer_validation"].source_row_sha256),
+                )
+                if exported["rows"] != fold.validation_support.total:
+                    raise RuntimeError("PaySim synthetic export alignment changed")
                 results.append({"family": family,
                                 "average_precision": result.report[
                                     "validation_metrics"]["average_precision"],
