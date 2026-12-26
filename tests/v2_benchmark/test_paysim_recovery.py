@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,11 @@ from pydantic import ValidationError
 
 from fraudguard.benchmark.approval import ExecutionApproval
 from fraudguard.benchmark.execution_runtime import WorkerLimits, _check_supervision_timing
+from fraudguard.benchmark.recovery_consumption import (
+    consume_before_first_fit,
+    require_unconsumed,
+    validate_consumption,
+)
 from fraudguard.benchmark.recovery_contract import (
     COMPLETED_PAIRS,
     REMAINING_PAIRS,
@@ -143,6 +149,55 @@ def test_verified_two_fold_checkpoint_and_six_fit_selection(synthetic_recovery):
     assert actions.count("FIT") == 6
     with pytest.raises(ValidationError):
         recovery_pair_action(6, "xgboost", approval)
+
+
+def test_recovery_approval_consumed_once_with_exact_run_binding(synthetic_recovery):
+    root, _research, _checkpoint, approval = synthetic_recovery
+    digest = "9" * 64
+    output = root / "data/experiments/new-recovery/research"
+    require_unconsumed(root, digest)
+    assert not (root / "data/experiments/.execution_authorizations").exists()
+    receipt = consume_before_first_fit(root, digest, approval,
+                                       execution_id="d" * 32, output_dir=output)
+    assert validate_consumption(root, digest, approval,
+                                execution_id="d" * 32, output_dir=output) == receipt
+    content = json.loads(receipt.read_text(encoding="utf-8"))
+    assert content["approval_sha256"] == digest
+    assert content["original_run_id"] == approval.original_run_id
+    assert content["original_code_revision"] == approval.original_code_revision
+    assert content["original_execution_id"] == approval.original_execution_id
+    assert content["original_approval_sha256"] == approval.original_approval_sha256
+    assert content["checkpoint_manifest_sha256"] == approval.checkpoint_manifest_sha256
+    assert content["authorized_new_pairs"] == [
+        pair.model_dump() for pair in REMAINING_PAIRS
+    ]
+    with pytest.raises(PermissionError, match="consumed"):
+        require_unconsumed(root, digest)
+    with pytest.raises(PermissionError, match="consumed"):
+        consume_before_first_fit(root, digest, approval,
+                                 execution_id="e" * 32,
+                                 output_dir=root / "data/experiments/another/research")
+    with pytest.raises(PermissionError, match="identity"):
+        validate_consumption(root, digest, approval,
+                             execution_id="e" * 32, output_dir=output)
+
+
+def test_concurrent_recovery_consumption_has_one_winner(synthetic_recovery):
+    root, _research, _checkpoint, approval = synthetic_recovery
+    digest = "8" * 64
+    output = root / "data/experiments/new-recovery/research"
+    def attempt(index):
+        try:
+            consume_before_first_fit(root, digest, approval,
+                                     execution_id=f"{index:032x}", output_dir=output)
+            return "CONSUMED"
+        except PermissionError:
+            return "REJECTED"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(attempt, (1, 2)))
+    assert sorted(outcomes) == ["CONSUMED", "REJECTED"]
+    assert len(list((root / "data/experiments/.execution_authorizations")
+                    .glob("*.json"))) == 1
 
 
 def test_corrupted_completed_artifact_and_active_old_lock_fail_closed(synthetic_recovery):
@@ -362,8 +417,9 @@ def test_failed_recovery_controller_preserves_incomplete_marker(tmp_path, monkey
             shutil.rmtree(run_root, ignore_errors=True)
 
 
-def test_recovery_pipeline_reuses_four_pairs_and_runs_only_six_synthetic_fits(
-    synthetic_recovery, tmp_path, monkeypatch,
+@pytest.mark.parametrize("fail_first_fit", (False, True))
+def test_recovery_pipeline_reuses_four_pairs_and_consumes_before_new_fit(
+    synthetic_recovery, tmp_path, monkeypatch, fail_first_fit,
 ):
     from dataclasses import asdict
 
@@ -459,6 +515,8 @@ def test_recovery_pipeline_reuses_four_pairs_and_runs_only_six_synthetic_fits(
     def fake_native(request, **_kwargs):
         fit_calls.append((int(request.model_path.parent.name.split("-")[1]),
                           request.family))
+        if fail_first_fit:
+            raise RuntimeError("synthetic native failure")
         request.model_path.write_text("m", encoding="utf-8")
         return NativeRunResult({
             "class_support": {role: {"positive": 1, "negative": 1}
@@ -478,6 +536,11 @@ def test_recovery_pipeline_reuses_four_pairs_and_runs_only_six_synthetic_fits(
         max_scratch_mb=16384, max_training_seconds=900, max_rss_mb=4096,
         remaining_pairs=REMAINING_PAIRS, completed_pairs=COMPLETED_PAIRS,
         checkpoint_manifest_sha256="9" * 64,
+        original_run_id=checkpoint.original_run_id,
+        original_code_revision=checkpoint.original_code_revision,
+        original_execution_id=checkpoint.original_execution_id,
+        original_approval_sha256=checkpoint.original_approval_sha256,
+        code_revision="b" * 40,
     )
     fitted_calls = []
     config_root = root / "configs"
@@ -537,13 +600,24 @@ def test_recovery_pipeline_reuses_four_pairs_and_runs_only_six_synthetic_fits(
     output = run_root / "research"
     run_root.mkdir()
     try:
-        result = recovery_pipeline._execute_recovery(
-            root,
-            source, approval_path=tmp_path / "approval.json",
-            approval_sha256="0" * 64, checkpoint_path=checkpoint_path,
-            output_dir=output, python_executable=Path(__file__),
-            _controller_nonce="a" * 64,
-        )
+        def execute():
+            return recovery_pipeline._execute_recovery(
+                root,
+                source, approval_path=tmp_path / "approval.json",
+                approval_sha256="0" * 64, checkpoint_path=checkpoint_path,
+                output_dir=output, python_executable=Path(__file__),
+                _controller_nonce="a" * 64,
+            )
+        if fail_first_fit:
+            with pytest.raises(RuntimeError, match="synthetic native failure"):
+                execute()
+            assert fit_calls == [(3, "xgboost")]
+            assert (output / "INCOMPLETE_RUN").is_file()
+            assert not (output / "research-report.json").exists()
+            with pytest.raises(PermissionError, match="consumed"):
+                require_unconsumed(root, "0" * 64)
+            return
+        result = execute()
         assert len(result["folds"]) == 5
         assert set(fit_calls) == {(fold, family) for fold in (3, 4, 5)
                                   for family in ("xgboost", "lightgbm")}
@@ -552,6 +626,11 @@ def test_recovery_pipeline_reuses_four_pairs_and_runs_only_six_synthetic_fits(
         assert (output / "research-report.json").is_file()
         assert not (output / "INCOMPLETE_RUN").exists()
         assert (original / "INCOMPLETE_RUN").is_file()
+        receipt = (root / "data/experiments/.execution_authorizations" /
+                   f"paysim-recovery-{'0' * 64}.json")
+        assert receipt.is_file()
+        assert json.loads(receipt.read_text(encoding="utf-8"))[
+            "new_execution_id"] == "d" * 32
         assert asdict(plan)["holdout_sealed"]
     finally:
         if run_root.resolve().is_relative_to((root / "data/experiments").resolve()):

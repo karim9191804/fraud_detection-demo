@@ -34,6 +34,20 @@ model configuration identities, exactly four completed pairs and exactly six
 permitted new pairs. The permitted fits are XGBoost and LightGBM on folds 3, 4
 and 5 only. A proposed or altered approval fails before creating a run.
 
+The recovery approval is single use once native fitting starts. Before a new
+run begins, the controller rejects an existing persistent consumption receipt.
+The source supervisor lock prevents overlapping preflights. Immediately before
+the first of the six permitted native fits, the recovery worker atomically
+creates an exclusive receipt under ignored private storage. Its content binds
+the exact approval digest, original execution, checkpoint, six permitted pairs,
+new execution identity and output directory. The receipt is synced before the
+native adapter can start. It remains after success, failure or interruption;
+later runs with the same approval are rejected even if the source lock has been
+released. A preflight failure before any fitting leaves no receipt and is
+distinguishable from a consumed authorization. A damaged or partially written
+receipt blocks reuse pending explicit review. The receipt must never be deleted
+as part of automatic cleanup.
+
 The controller refuses to clear the original stale source lock. It verifies the
 recorded worker PID is absent, scans for related processes, hashes every original
 artifact and marker, and checks the original database read-only. It uses a new
@@ -93,7 +107,9 @@ fit, PR merge, IBM training or subsequent increment may occur before those gates
 
 ## Local validation of this correction
 
-The full V2 suite passed with 367 tests, including 12 focused recovery tests.
+The initial recovery correction passed 367 V2 tests, including 12 focused
+recovery tests. The single-use authorization correction adds further tests;
+its final count and CI revision are recorded in the separate review handoff.
 Ruff and Python compilation passed; `pip check` found no broken requirements in
 either the foundation or isolated ML environment. Native XGBoost and LightGBM
 synthetic smoke tests passed, as did the five-fold synthetic pipeline and PaySim

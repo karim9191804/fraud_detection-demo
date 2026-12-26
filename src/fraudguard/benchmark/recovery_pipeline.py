@@ -31,6 +31,11 @@ from fraudguard.benchmark.real_estimators import (
     native_parameters,
     predict_saved_native,
 )
+from fraudguard.benchmark.recovery_consumption import (
+    consume_before_first_fit,
+    require_unconsumed,
+    validate_consumption,
+)
 from fraudguard.benchmark.recovery_contract import (
     COMPLETED_PAIRS,
     RecoveryCheckpoint,
@@ -215,6 +220,7 @@ def _execute_recovery(root: Path, source: Path, *, approval_path: Path,
                                cwd=root, text=True).strip():
         raise PermissionError("Recovery requires a clean reviewed code revision")
     checkpoint = validate_recovery_checkpoint(root, checkpoint_path, approval)
+    require_unconsumed(root, approval_sha256)
     if (manifest.file_sha256.get(source.name) != approval.source_file_sha256
         or sha256_file(source) != approval.source_file_sha256
         or not python_executable.is_file() or output_dir.exists()
@@ -264,6 +270,7 @@ def _execute_recovery(root: Path, source: Path, *, approval_path: Path,
                 "temporal_plan": asdict(plan), "holdout_evaluated": False,
                 "folds": [],
             }
+            consumed = False
             for fold in plan.folds:
                 fold_dir = output_dir / f"fold-{fold.number}"
                 fold_dir.mkdir()
@@ -331,6 +338,17 @@ def _execute_recovery(root: Path, source: Path, *, approval_path: Path,
                     )
                     request = _model_request(family, config, ratio,
                                              fitted.feature_names, matrices, fold_dir)
+                    if not consumed:
+                        receipt_path = consume_before_first_fit(
+                            root, approval_sha256, approval,
+                            execution_id=supervisor.execution_id,
+                            output_dir=output_dir,
+                        )
+                        report["authorization_consumption"] = {
+                            "receipt_relative_path": str(receipt_path.relative_to(root)),
+                            "receipt_sha256": sha256_file(receipt_path),
+                        }
+                        consumed = True
                     result = run_native_fit(
                         request, scratch=output_dir,
                         limits=WorkerLimits(config.max_training_seconds,
@@ -378,6 +396,14 @@ def _execute_recovery(root: Path, source: Path, *, approval_path: Path,
                 report["folds"], completed=COMPLETED_PAIRS,
                 remaining=approval.remaining_pairs,
             )
+            receipt_path = validate_consumption(
+                root, approval_sha256, approval,
+                execution_id=supervisor.execution_id, output_dir=output_dir,
+            )
+            if report["authorization_consumption"]["receipt_sha256"] != sha256_file(
+                receipt_path
+            ):
+                raise PermissionError("Recovery authorization receipt changed")
             validate_recovery_checkpoint(root, checkpoint_path, approval)
             report["model_stability"] = {
                 family: summarize_fold_stability(tuple(

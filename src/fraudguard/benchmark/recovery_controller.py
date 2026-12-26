@@ -11,6 +11,10 @@ from pathlib import Path
 from fraudguard.benchmark.disk_temporal import load_candidate_window_profile
 from fraudguard.benchmark.execution_runtime import WorkerLimits, run_bounded_worker
 from fraudguard.benchmark.pipeline import BoostingRunConfig
+from fraudguard.benchmark.recovery_consumption import (
+    require_unconsumed,
+    validate_consumption,
+)
 from fraudguard.benchmark.recovery_contract import (
     load_recovery_approval,
     validate_consolidated_folds,
@@ -51,6 +55,7 @@ def execute_supervised_paysim_recovery(source: Path, *, approval_path: Path,
                                cwd=root, text=True).strip():
         raise PermissionError("Recovery requires a clean reviewed Git revision")
     validate_recovery_checkpoint(root, checkpoint_path, approval)
+    require_unconsumed(root, approval_sha256)
     if (manifest.file_sha256.get(source.name) != approval.source_file_sha256
         or sha256_file(source) != approval.source_file_sha256):
         raise PermissionError("Recovery source identity changed")
@@ -98,6 +103,11 @@ def execute_supervised_paysim_recovery(source: Path, *, approval_path: Path,
         validate_consolidated_folds(
             report.get("folds", []), completed=approval.completed_pairs,
             remaining=approval.remaining_pairs,
+        )
+        validate_consumption(
+            root, approval_sha256, approval,
+            execution_id=report["execution_id"],
+            output_dir=run_root / "research",
         )
         resources = {"measured": asdict(measured), "code_revision": revision,
                      "original_execution_id": approval.original_execution_id,
