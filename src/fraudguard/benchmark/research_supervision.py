@@ -8,6 +8,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fraudguard.benchmark.execution_runtime import _scratch_bytes
+
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
@@ -24,13 +26,7 @@ def _snapshot(output_dir: Path) -> dict[str, int]:
             child_rss += child.memory_info().rss
         except psutil.NoSuchProcess:
             pass
-    scratch = 0
-    for item in output_dir.rglob("*"):
-        try:
-            if item.is_file():
-                scratch += item.stat().st_size
-        except FileNotFoundError:
-            pass
+    scratch = _scratch_bytes(output_dir)
     parent_rss = parent.memory_info().rss
     return {"available_physical_ram_bytes": psutil.virtual_memory().available,
             "parent_rss_bytes": parent_rss, "worker_rss_bytes": child_rss,

@@ -10,7 +10,7 @@
   "kaggle_ref": "ealaxi/paysim1",
   "kaggle_version": 2,
   "license_name": "CC BY-SA 4.0",
-  "license_review": "PENDING",
+  "license_review": "APPROVED",
   "limitations": [
     "743 measured relative step bins (1-743); no absolute date or trusted availability",
     "Local currency only; per-row ISO currency absent",

@@ -1,5 +1,6 @@
-"""Bound a native estimator worker by elapsed time, RSS and scratch storage."""
+"""Bound supervised processes by elapsed time, RSS and scratch storage."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,12 +14,21 @@ class WorkerLimits:
     max_seconds: int
     max_rss_mb: int
     max_scratch_mb: int
+    min_initial_available_ram_mb: int = 0
+    min_available_ram_mb: int = 0
+    max_supervision_gap_seconds: int = 0
 
     def __post_init__(self) -> None:
         if (type(self.max_seconds) is not int or not 1 <= self.max_seconds <= 14400
             or type(self.max_rss_mb) is not int or not 1 <= self.max_rss_mb <= 131072
-            or type(self.max_scratch_mb) is not int or not 1 <= self.max_scratch_mb <= 1048576):
-            raise ValueError("Invalid native worker limits")
+            or type(self.max_scratch_mb) is not int or not 1 <= self.max_scratch_mb <= 1048576
+            or type(self.min_initial_available_ram_mb) is not int
+            or not 0 <= self.min_initial_available_ram_mb <= 1048576
+            or type(self.min_available_ram_mb) is not int
+            or not 0 <= self.min_available_ram_mb <= self.min_initial_available_ram_mb
+            or type(self.max_supervision_gap_seconds) is not int
+            or not 0 <= self.max_supervision_gap_seconds <= 3600):
+            raise ValueError("Invalid supervised worker limits")
 
 
 @dataclass(frozen=True)
@@ -73,13 +83,45 @@ def _rss_bytes(pid: int) -> int:
 
 
 def _scratch_bytes(path: Path) -> int:
-    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+    """Count existing scratch files while workers rotate temporary directories."""
+    def on_error(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    total = 0
+    for directory, _subdirs, filenames in os.walk(path, onerror=on_error):
+        for name in filenames:
+            try:
+                total += (Path(directory) / name).stat().st_size
+            except FileNotFoundError:
+                # The worker may have removed its completed temporary file.
+                pass
+    return total
+
+
+def _available_ram_bytes() -> int:
+    """Fail closed when physical-memory monitoring is unavailable."""
+    import psutil
+
+    return int(psutil.virtual_memory().available)
+
+
+def _check_supervision_timing(elapsed: float, sample_gap: float,
+                              limits: WorkerLimits) -> None:
+    if elapsed > limits.max_seconds:
+        raise TimeoutError("Supervised process deadline exceeded"
+                           f"; last sampling gap {sample_gap:.3f}s")
+    if (limits.max_supervision_gap_seconds
+        and sample_gap > limits.max_supervision_gap_seconds):
+        raise RuntimeError("Supervision sampling gap exceeded: "
+                           f"{sample_gap:.3f}s")
 
 
 def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                        limits: WorkerLimits,
                        environment: dict[str, str] | None = None,
                        log_path: Path | None = None,
+                       trace_path: Path | None = None,
                        require_process_tree: bool = False) -> WorkerResult:
     """Kill a worker on timeout or measured resource violation; no shell fallback."""
     if not command or not scratch.is_dir():
@@ -94,9 +136,26 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
     free_bytes = shutil.disk_usage(scratch).free
     if free_bytes < limits.max_scratch_mb * 1024 * 1024:
         raise RuntimeError("Insufficient scratch capacity for approved budget")
+    if (limits.min_initial_available_ram_mb
+        and _available_ram_bytes()
+        < limits.min_initial_available_ram_mb * 1024 * 1024):
+        raise MemoryError("Insufficient initial available physical RAM")
+    if trace_path is not None and (
+        not trace_path.resolve().is_relative_to(scratch.resolve()) or trace_path.exists()
+    ):
+        raise ValueError("Resource trace needs a new private scratch path")
     started = time.monotonic()
     peak_rss = peak_scratch = 0
     log_file = log_path.open("wb") if log_path is not None else None
+    try:
+        trace_file = (trace_path.open("x", encoding="utf-8")
+                      if trace_path is not None else None)
+    except BaseException:
+        if log_file is not None:
+            log_file.close()
+        raise
+    last_trace = -1.0
+    last_sample_at = started
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                    stdout=log_file or subprocess.DEVNULL,
@@ -105,16 +164,24 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
     except BaseException:
         if log_file is not None:
             log_file.close()
+        if trace_file is not None:
+            trace_file.close()
         raise
     known_children = {}
     try:
         while process.poll() is None:
-            elapsed = time.monotonic() - started
-            if elapsed > limits.max_seconds:
-                raise TimeoutError("Native training deadline exceeded")
+            if not scratch.is_dir():
+                raise RuntimeError("Supervised scratch directory disappeared")
+            sampled_at = time.monotonic()
+            elapsed = sampled_at - started
+            sample_gap = sampled_at - last_sample_at
+            last_sample_at = sampled_at
+            current_rss = 0
+            _check_supervision_timing(elapsed, sample_gap, limits)
             if psutil is None:
                 try:
-                    peak_rss = max(peak_rss, _rss_bytes(process.pid))
+                    current_rss = _rss_bytes(process.pid)
+                    peak_rss = max(peak_rss, current_rss)
                 except RuntimeError:
                     if process.poll() is None:
                         raise
@@ -129,16 +196,55 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                             rss += item.memory_info().rss
                         except psutil.NoSuchProcess:
                             pass
-                    peak_rss = max(peak_rss, rss)
+                    current_rss = rss
+                    peak_rss = max(peak_rss, current_rss)
                 except psutil.NoSuchProcess:
                     if process.poll() is None:
                         raise RuntimeError("Native worker escaped process supervision") from None
-            peak_scratch = max(peak_scratch, _scratch_bytes(scratch))
+            current_scratch = _scratch_bytes(scratch)
+            peak_scratch = max(peak_scratch, current_scratch)
+            available_ram = (_available_ram_bytes() if limits.min_available_ram_mb
+                             else None)
+            if trace_file is not None and (last_trace < 0 or elapsed - last_trace >= 1):
+                trace_file.write(json.dumps({"elapsed_seconds": elapsed,
+                                             "sample_gap_seconds": sample_gap,
+                                             "process_tree_rss_bytes": current_rss,
+                                             "scratch_bytes": current_scratch,
+                                             "available_physical_ram_bytes": available_ram},
+                                            sort_keys=True) + "\n")
+                trace_file.flush()
+                last_trace = elapsed
             if peak_rss > limits.max_rss_mb * 1024 * 1024:
-                raise MemoryError("Native training RSS budget exceeded")
+                raise MemoryError("Supervised process RSS budget exceeded")
             if peak_scratch > limits.max_scratch_mb * 1024 * 1024:
-                raise RuntimeError("Native training scratch budget exceeded")
+                raise RuntimeError("Supervised process scratch budget exceeded")
+            if (available_ram is not None
+                and available_ram < limits.min_available_ram_mb * 1024 * 1024):
+                raise MemoryError("Available physical RAM safety floor breached")
             time.sleep(0.1)
+        elapsed = time.monotonic() - started
+        _check_supervision_timing(elapsed, time.monotonic() - last_sample_at,
+                                  limits)
+        if not scratch.is_dir():
+            raise RuntimeError("Supervised scratch directory disappeared")
+        final_scratch = _scratch_bytes(scratch)
+        peak_scratch = max(peak_scratch, final_scratch)
+        final_available_ram = (_available_ram_bytes()
+                               if limits.min_available_ram_mb else None)
+        if trace_file is not None:
+            trace_file.write(json.dumps({
+                "event": "FINAL", "elapsed_seconds": elapsed,
+                "peak_process_tree_rss_bytes": peak_rss,
+                "scratch_bytes": final_scratch,
+                "available_physical_ram_bytes": final_available_ram,
+            }, sort_keys=True) + "\n")
+            trace_file.flush()
+            peak_scratch = max(peak_scratch, _scratch_bytes(scratch))
+        if peak_scratch > limits.max_scratch_mb * 1024 * 1024:
+            raise RuntimeError("Supervised process scratch budget exceeded")
+        if (final_available_ram is not None
+            and final_available_ram < limits.min_available_ram_mb * 1024 * 1024):
+            raise MemoryError("Available physical RAM safety floor breached")
         if psutil is not None:
             for item in known_children.values():
                 try:
@@ -148,7 +254,10 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                     pass
         if process.returncode != 0:
             raise RuntimeError(f"Native worker failed with exit code {process.returncode}")
-        return WorkerResult(time.monotonic() - started, peak_rss, peak_scratch,
+        elapsed = time.monotonic() - started
+        if elapsed > limits.max_seconds:
+            raise TimeoutError("Supervised process deadline exceeded")
+        return WorkerResult(elapsed, peak_rss, peak_scratch,
                             process.returncode)
     except BaseException:
         if psutil is not None:
@@ -166,3 +275,5 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
     finally:
         if log_file is not None:
             log_file.close()
+        if trace_file is not None:
+            trace_file.close()
