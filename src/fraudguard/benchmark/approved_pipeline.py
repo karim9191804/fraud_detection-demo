@@ -1,7 +1,10 @@
 """Owner-gated restricted benchmark execution; the final holdout stays sealed."""
 
 import csv
+import hashlib
 import json
+import math
+import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +34,38 @@ DATASET_NAMES = {"ulb-creditcard-v3": "ulb", "paysim-v2": "paysim",
                  "ibm-aml-hi-small-v8": "ibm_hi_small"}
 
 
+def _controller_is_ancestor(controller_pid: int) -> bool:
+    """Accept the supervised Windows venv launcher between controller and worker."""
+    if controller_pid == os.getppid():
+        return True
+    try:
+        import psutil
+    except ImportError:
+        return False
+    try:
+        return any(parent.pid == controller_pid
+                   for parent in psutil.Process(os.getpid()).parents())
+    except (psutil.Error, OSError, ValueError):
+        return False
+
+
+def _require_dataset_execution_policy(dataset_id: str,
+                                      controller_nonce: str | None) -> None:
+    """Keep ULB's approved path, require PaySim supervision, gate future IBM."""
+    if dataset_id == "ulb-creditcard-v3":
+        return
+    if dataset_id == "ibm-aml-hi-small-v8":
+        raise PermissionError("IBM AML needs a separately reviewed execution policy")
+    if dataset_id != "paysim-v2":
+        raise ValueError("Unapproved benchmark dataset")
+    controller_pid = os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_PID", "")
+    if (type(controller_nonce) is not str or len(controller_nonce) != 64
+        or os.environ.get("FRAUDGUARD_RESEARCH_CONTROLLER_NONCE") != controller_nonce
+        or not controller_pid.isdecimal() or int(controller_pid) < 1
+        or not _controller_is_ancestor(int(controller_pid))):
+        raise PermissionError("PaySim research requires the aggregate controller")
+
+
 def training_class_weight_ratio(fit_support: ClassSupport, policy: str) -> float:
     """Use negative/positive support from the fit partition only."""
     if (not isinstance(fit_support, ClassSupport)
@@ -51,9 +86,51 @@ def _source_rows(dataset_id: str, path: Path, source_sha: str):
                                    (tuple(row) for row in reader), source_sha)
 
 
+def write_outer_predictions(path: Path, *, fold_number: int,
+                            metadata: tuple, probabilities: tuple[float, ...],
+                            expected_source_row_sha256: str) -> dict:
+    """Bind private outer scores to stable source rows without publishing partial output."""
+    if (type(fold_number) is not int or fold_number < 1
+        or path.exists() or not metadata or len(metadata) != len(probabilities)
+        or type(expected_source_row_sha256) is not str
+        or len(expected_source_row_sha256) != 64
+        or any(char not in "0123456789abcdef"
+               for char in expected_source_row_sha256)):
+        raise ValueError("Invalid outer-validation export request")
+    pending = path.with_name(path.name + ".partial")
+    if pending.exists():
+        raise ValueError("Unresolved partial outer-validation export")
+    try:
+        row_digest = hashlib.sha256()
+        with pending.open("w", encoding="utf-8", newline="\n") as output:
+            for (source_row, _source_time, label, _grouping), score in zip(
+                metadata, probabilities, strict=True
+            ):
+                if (type(source_row) is not int or source_row < 2
+                    or type(label) is not int or label not in (0, 1)
+                    or type(score) is not float or not math.isfinite(score)
+                    or not 0 <= score <= 1):
+                    raise ValueError("Invalid outer-validation row")
+                row_digest.update(f"{source_row}\n".encode("ascii"))
+                output.write(json.dumps({"source_row": source_row,
+                                         "fold": fold_number, "label": label,
+                                         "probability": score},
+                                        sort_keys=True, separators=(",", ":")) + "\n")
+        if row_digest.hexdigest() != expected_source_row_sha256:
+            raise ValueError("Validation prediction/source row order mismatch")
+        pending.replace(path)
+        return {"file": path.name, "rows": len(metadata),
+                "sha256": sha256_file(path),
+                "source_row_sha256": row_digest.hexdigest()}
+    except BaseException:
+        pending.unlink(missing_ok=True)
+        raise
+
+
 def execute_approved_research(dataset_id: str, source: Path, *,
                               approval_path: Path, approval_sha256: str,
-                              output_dir: Path, python_executable: Path = Path(sys.executable)
+                              output_dir: Path, python_executable: Path = Path(sys.executable),
+                              _controller_nonce: str | None = None,
                               ) -> dict:
     """Run at most one validated dataset; never score the final holdout."""
     if dataset_id not in DATASET_NAMES:
@@ -75,6 +152,7 @@ def execute_approved_research(dataset_id: str, source: Path, *,
         source_file_sha256=windows.source_file_sha256,
         expected_source_rows=windows.expected_source_rows,
     )
+    _require_dataset_execution_policy(dataset_id, _controller_nonce)
     if subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=root, text=True,
@@ -199,17 +277,27 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                     )
                     metadata = tuple(store.iter_bucket_metadata(*fold.validation_window))
                     probabilities = tuple(result.report["validation_probabilities"])
-                    if len(metadata) != len(probabilities):
+                    if (len(metadata) != len(probabilities)
+                        or len(metadata) != fold.validation_support.total
+                        or fold.validation_window[1] >= plan.holdout_window[0]):
                         raise RuntimeError("Validation prediction/source identity mismatch")
                     cohorts = tuple(history.classify_identity(time_bin, grouping).cohorts
                                     for _, time_bin, _, grouping in metadata)
                     cohort_metrics = evaluate_cohorts(
                         tuple(label for _, _, label, _ in metadata), probabilities, cohorts,
                     )
+                    prediction_manifest = write_outer_predictions(
+                        fold_dir / f"{family}-outer-validation.jsonl",
+                        fold_number=fold.number, metadata=metadata,
+                        probabilities=probabilities,
+                        expected_source_row_sha256=(
+                            matrices["outer_validation"].source_row_sha256),
+                    )
                     fold_report["models"][family] = {
                         "validation_metrics": result.report["validation_metrics"],
                         "cohort_metrics": cohort_metrics,
                         "model_sha256": sha256_file(request.model_path),
+                        "outer_predictions": prediction_manifest,
                         "preprocessing_sha256": sha256_file(
                             fold_dir / "preprocessing.json"),
                         "model_bytes": result.report["model_bytes"],
