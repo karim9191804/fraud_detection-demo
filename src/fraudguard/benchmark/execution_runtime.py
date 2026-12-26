@@ -16,6 +16,7 @@ class WorkerLimits:
     max_scratch_mb: int
     min_initial_available_ram_mb: int = 0
     min_available_ram_mb: int = 0
+    max_supervision_gap_seconds: int = 0
 
     def __post_init__(self) -> None:
         if (type(self.max_seconds) is not int or not 1 <= self.max_seconds <= 14400
@@ -24,7 +25,9 @@ class WorkerLimits:
             or type(self.min_initial_available_ram_mb) is not int
             or not 0 <= self.min_initial_available_ram_mb <= 1048576
             or type(self.min_available_ram_mb) is not int
-            or not 0 <= self.min_available_ram_mb <= self.min_initial_available_ram_mb):
+            or not 0 <= self.min_available_ram_mb <= self.min_initial_available_ram_mb
+            or type(self.max_supervision_gap_seconds) is not int
+            or not 0 <= self.max_supervision_gap_seconds <= 3600):
             raise ValueError("Invalid supervised worker limits")
 
 
@@ -103,6 +106,17 @@ def _available_ram_bytes() -> int:
     return int(psutil.virtual_memory().available)
 
 
+def _check_supervision_timing(elapsed: float, sample_gap: float,
+                              limits: WorkerLimits) -> None:
+    if elapsed > limits.max_seconds:
+        raise TimeoutError("Supervised process deadline exceeded"
+                           f"; last sampling gap {sample_gap:.3f}s")
+    if (limits.max_supervision_gap_seconds
+        and sample_gap > limits.max_supervision_gap_seconds):
+        raise RuntimeError("Supervision sampling gap exceeded: "
+                           f"{sample_gap:.3f}s")
+
+
 def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                        limits: WorkerLimits,
                        environment: dict[str, str] | None = None,
@@ -141,6 +155,7 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
             log_file.close()
         raise
     last_trace = -1.0
+    last_sample_at = started
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                    stdout=log_file or subprocess.DEVNULL,
@@ -157,10 +172,12 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
         while process.poll() is None:
             if not scratch.is_dir():
                 raise RuntimeError("Supervised scratch directory disappeared")
-            elapsed = time.monotonic() - started
+            sampled_at = time.monotonic()
+            elapsed = sampled_at - started
+            sample_gap = sampled_at - last_sample_at
+            last_sample_at = sampled_at
             current_rss = 0
-            if elapsed > limits.max_seconds:
-                raise TimeoutError("Supervised process deadline exceeded")
+            _check_supervision_timing(elapsed, sample_gap, limits)
             if psutil is None:
                 try:
                     current_rss = _rss_bytes(process.pid)
@@ -190,6 +207,7 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                              else None)
             if trace_file is not None and (last_trace < 0 or elapsed - last_trace >= 1):
                 trace_file.write(json.dumps({"elapsed_seconds": elapsed,
+                                             "sample_gap_seconds": sample_gap,
                                              "process_tree_rss_bytes": current_rss,
                                              "scratch_bytes": current_scratch,
                                              "available_physical_ram_bytes": available_ram},
@@ -205,6 +223,8 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                 raise MemoryError("Available physical RAM safety floor breached")
             time.sleep(0.1)
         elapsed = time.monotonic() - started
+        _check_supervision_timing(elapsed, time.monotonic() - last_sample_at,
+                                  limits)
         if not scratch.is_dir():
             raise RuntimeError("Supervised scratch directory disappeared")
         final_scratch = _scratch_bytes(scratch)

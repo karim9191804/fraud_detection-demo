@@ -1,5 +1,11 @@
 # PaySim baseline execution checkpoint
 
+> Historical pretraining checkpoint. A later owner-approved run completed four
+> model/fold pairs before the whole-pipeline deadline and remains incomplete.
+> See [PAYSIM_RECOVERY_PROTOCOL.md](PAYSIM_RECOVERY_PROTOCOL.md) for the current
+> recovery state. Statements below about no PaySim fit describe the earlier
+> checkpoint, not the current project state.
+
 The ULB technical merge is complete at `8f68acaf5b5bc1da3091f7427ecaf04103f910c6`. This PaySim branch inherits the approved V2 pipeline and introduces only dataset-specific rights, provenance and execution checks. **No PaySim fit has run.**
 
 Source: `paysim-v2`, `ealaxi/paysim1`, declared Kaggle v2, verified CSV SHA-256 `16910f90577b0d981bf8ff289714510bb89bc71bff7d3f220f024e287e4eea6b`, 6,362,620 rows. Five candidate chronological validation windows are 108–213, 214–319, 320–425, 426–531 and 532–637; the final holdout 638–743 stays sealed. Every candidate fit, inner-stop and validation partition has both classes in the measured source-step profile. These are retrospective simulator-step partitions; they do not establish bank-grade event availability.
