@@ -22,6 +22,7 @@ class ScalableFeatureConfig:
     sort_chunk_rows: int = 4096
     max_open_runs: int = 16
     source_is_ordered: bool = False
+    feature_set_id: str = "baseline-v1"
 
     def __post_init__(self) -> None:
         if (self.dataset_id not in {"paysim-v2", "ulb-creditcard-v3", "ibm-aml-hi-small-v8"}
@@ -29,7 +30,11 @@ class ScalableFeatureConfig:
             or any(c not in "0123456789abcdef" for c in self.source_file_sha256)
             or type(self.sort_chunk_rows) is not int or not 1 <= self.sort_chunk_rows <= 100000
             or type(self.max_open_runs) is not int or not 2 <= self.max_open_runs <= 32
-            or type(self.source_is_ordered) is not bool):
+            or type(self.source_is_ordered) is not bool
+            or type(self.feature_set_id) is not str
+            or self.feature_set_id not in {"baseline-v1", "paysim-quality-v2"}
+            or (self.feature_set_id == "paysim-quality-v2"
+                and self.dataset_id != "paysim-v2")):
             raise ValueError("Invalid scalable benchmark configuration")
 
 
@@ -146,7 +151,7 @@ def _commit_bin(db: sqlite3.Connection, origin: Counter[str],
     destination.clear()
 
 
-def iter_feature_rows(
+def _iter_baseline_feature_rows(
     entries: Iterable[BenchmarkRecord | ExcludedRow],
     config: ScalableFeatureConfig,
     *,
@@ -243,3 +248,24 @@ def iter_feature_rows(
             db.commit()
         finally:
             db.close()
+
+
+def iter_feature_rows(
+    entries: Iterable[BenchmarkRecord | ExcludedRow],
+    config: ScalableFeatureConfig,
+    *,
+    on_excluded: Callable[[ExcludedRow], None] | None = None,
+    temp_directory: Path | None = None,
+) -> Iterator[FeatureRow]:
+    """Versioned source-time feature stream; the approved baseline remains v1."""
+    baseline = _iter_baseline_feature_rows(
+        entries, config, on_excluded=on_excluded, temp_directory=temp_directory,
+    )
+    with ExitStack() as stack:
+        stack.callback(baseline.close)
+        if config.feature_set_id == "baseline-v1":
+            yield from baseline
+        else:
+            from fraudguard.benchmark.paysim_quality import iter_quality_feature_rows
+
+            yield from iter_quality_feature_rows(baseline, temp_directory=temp_directory)

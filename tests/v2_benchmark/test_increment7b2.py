@@ -324,6 +324,20 @@ def test_execution_approval_requires_independent_digest_and_matching_scope(tmp_p
                   split_config_id=SPLIT_SHA, source_file_sha256=FILE_SHA,
                   expected_source_rows=12)
     assert load_execution_approval(path, **kwargs) == record
+    from fraudguard.benchmark.paysim_quality import EXPERIMENT_ID
+
+    with pytest.raises(PermissionError, match="Feature experiment"):
+        load_execution_approval(path, **kwargs, feature_experiment_id=EXPERIMENT_ID)
+    quality_record = record.model_copy(update={"feature_experiment_id": EXPERIMENT_ID})
+    quality_path = tmp_path / "quality-approval.json"
+    quality_path.write_text(quality_record.model_dump_json(), encoding="utf-8")
+    quality_kwargs = {**kwargs, "expected_record_sha256": hashlib.sha256(
+        quality_path.read_bytes()).hexdigest()}
+    with pytest.raises(PermissionError, match="Feature experiment"):
+        load_execution_approval(quality_path, **quality_kwargs)
+    assert load_execution_approval(
+        quality_path, **quality_kwargs, feature_experiment_id=EXPERIMENT_ID,
+    ) == quality_record
     with pytest.raises(PermissionError, match="digest"):
         load_execution_approval(path, **{**kwargs, "expected_record_sha256": "0" * 64})
     with pytest.raises(PermissionError, match="not approved"):
@@ -344,6 +358,23 @@ def test_execution_approval_rejects_wrong_models_and_unbounded_values():
         ExecutionApproval.model_validate({**record.model_dump(), "allowed_models": ()})
     with pytest.raises(ValueError):
         ExecutionApproval.model_validate({**record.model_dump(), "max_workers": 100})
+
+
+def test_baseline_execution_approval_cannot_select_new_stop_metric(tmp_path):
+    paths = tuple(tmp_path / name for name in (
+        "train-x", "train-y", "early-x", "early-y",
+        "validation-x", "validation-y",
+    ))
+    request = NativeFitRequest(
+        "lightgbm", "cpu", 17, 1, 20, 3, 1.0, ("amount",), *paths,
+        tmp_path / "model.txt", tmp_path / "result.json",
+        early_stop_metric="average_precision",
+    )
+    with pytest.raises(PermissionError, match="owner approval"):
+        run_native_fit(request, scratch=tmp_path,
+                       limits=WorkerLimits(10, 512, 512),
+                       approval=_approval(_manifest()))
+    assert not request.model_path.exists()
 
 
 def test_execution_approval_requires_exactly_one_private_execution_location(tmp_path):
@@ -792,8 +823,9 @@ def test_outer_controller_rejects_nonapproved_record_before_output(tmp_path):
     assert not run_root.exists()
 
 
+@pytest.mark.parametrize("quality_experiment", [False, True])
 def test_outer_controller_keeps_incomplete_marker_on_resource_failure(
-    tmp_path, monkeypatch,
+    tmp_path, monkeypatch, quality_experiment,
 ):
     from fraudguard.benchmark import research_controller
 
@@ -805,9 +837,15 @@ def test_outer_controller_keeps_incomplete_marker_on_resource_failure(
         allowed_models=("xgboost", "lightgbm"),
         max_rss_mb=4096, max_scratch_mb=16384,
         max_training_seconds=900, max_workers=2,
+        max_pipeline_seconds=research_controller.MAX_PIPELINE_SECONDS,
     )
-    monkeypatch.setattr(research_controller, "load_execution_approval",
-                        lambda *_args, **_kwargs: scope)
+    approved_experiments = []
+
+    def load_for_test(*_args, **kwargs):
+        approved_experiments.append(kwargs["feature_experiment_id"])
+        return scope
+
+    monkeypatch.setattr(research_controller, "load_execution_approval", load_for_test)
     monkeypatch.setattr(research_controller.subprocess, "check_output",
                         lambda args, **_kwargs: CODE_SHA if "rev-parse" in args else "")
     monkeypatch.setattr(research_controller, "run_bounded_worker",
@@ -819,7 +857,15 @@ def test_outer_controller_keeps_incomplete_marker_on_resource_failure(
             research_controller.execute_supervised_paysim(
                 tmp_path / "synthetic.csv", approval_path=tmp_path / "record.json",
                 approval_sha256=FILE_SHA, run_root=run_root,
+                quality_experiment=quality_experiment,
             )
+        from fraudguard.benchmark.paysim_quality import EXPERIMENT_ID
+
+        assert approved_experiments == [
+            EXPERIMENT_ID if quality_experiment else "baseline-v1"
+        ]
+        assert json.loads((run_root / "controller-request.json").read_text(
+            encoding="utf-8"))["quality_experiment"] is quality_experiment
         assert (run_root / "INCOMPLETE_CONTROLLER").is_file()
         assert "MemoryError" in (run_root / "controller-failure.txt").read_text(
             encoding="utf-8"

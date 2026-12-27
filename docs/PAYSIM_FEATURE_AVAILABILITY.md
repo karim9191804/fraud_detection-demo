@@ -13,4 +13,18 @@ The first reviewed baseline uses the **same** features for XGBoost and LightGBM:
 
 The source `isFraud` label, `isFlaggedFraud` rule signal, `newbalanceOrig` and `newbalanceDest` are **never predictors**. The first baseline also excludes `oldbalanceOrg` and `oldbalanceDest` rather than assuming their decision-time availability. Origin/destination activity counts are visible dataset history only; the Cold Start framework marks bank-wide newness unverified and does not fabricate missing account history.
 
-Velocity windows, amount aggregates, counterparty novelty and separate transactional/behavioral/combined feature-family experiments are **not part of the initial ten fits**. They need explicit versioned definitions, strict earlier-step parity tests, independent review and a new execution scope after baseline results are known. XGBoost and LightGBM are compared on identical initial features; no algorithm specialization or hybrid weight is assigned in advance.
+The initial ten fits are immutable. A separate `paysim-quality-v2` research feature stream is now proposed for review. It adds the following strictly earlier-step values to the four baseline features:
+
+| Additional feature | Definition | Availability and missing-history rule |
+| --- | --- | --- |
+| `prior_origin_count_24_steps` | Count of observed origin events in steps `[decision_step-24, decision_step)` | Equal-step and future events excluded; zero means none in the *observed simulator file*, not certified empty bank history. |
+| `prior_destination_count_24_steps` | Count of observed destination events in the same interval | Same observed-history limitation. |
+| `prior_origin_amount_24_steps` | Exact sum of source `amount` for prior origin events in the same interval | Unspecified simulator currency; no conversion, target label or balances. |
+| `prior_destination_amount_24_steps` | Exact sum of source `amount` for prior destination events in the same interval | Same limitation; ambient Decimal precision cannot change the result. |
+| `prior_pair_count` | Count of observed origin → destination pairs in all strictly earlier steps | Zero means no observed prior pair, not bank-wide counterparty novelty. |
+| `origin_amount_pattern_24_steps` | Compare target amount with the observed origin's prior 24-step mean | `NO_OBSERVED_PRIOR`, `ABOVE_PRIOR_MEAN`, or `AT_OR_BELOW_PRIOR_MEAN`; no fabricated ratio for unseen accounts. |
+| `destination_amount_pattern_24_steps` | Same comparison for the observed destination | Same explicit unknown-history category. |
+
+The three locked comparison families are transactional (`amount`, `transaction_type`), behavioral (the nine prior-history and amount-pattern features), and combined (all eleven). Both estimators must receive the same family schema in a comparison. The source hash, feature-set ID, selected family, chronological fold, fitted preprocessing schema, class support, early-stop metric and model configuration must be recorded together in every future candidate manifest. The gated research runner can select this stream only with a separate exact feature-experiment authorization; no such authorization has been issued. Baseline-v1 artifacts remain unchanged.
+
+The generator keeps account-step aggregates and pair counts in SQLite; it only retains the current simulator step in memory. At a step boundary, it commits the previous step. Thus events with equal steps cannot see each other. Historical values are observed synthetic file history only: incomplete account coverage and true bank Cold Start remain unknown. Source `isFraud`, `isFlaggedFraud`, both post-transaction balances and both unverified pre-transaction balances remain excluded. No production or bank point-in-time claim follows from these features.

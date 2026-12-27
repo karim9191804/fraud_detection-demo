@@ -31,6 +31,7 @@ class NativeFitRequest:
     model_path: Path
     result_path: Path
     hyperparameters: dict[str, float | int] = field(default_factory=dict)
+    early_stop_metric: Literal["logloss", "average_precision"] = "logloss"
 
     def __post_init__(self) -> None:
         if (self.family not in ("xgboost", "lightgbm")
@@ -41,6 +42,8 @@ class NativeFitRequest:
             or type(self.early_stopping_rounds) is not int
             or not 1 <= self.early_stopping_rounds < self.rounds
             or not math.isfinite(self.class_weight_ratio) or self.class_weight_ratio <= 0
+            or type(self.early_stop_metric) is not str
+            or self.early_stop_metric not in {"logloss", "average_precision"}
             or not self.feature_names or len(set(self.feature_names)) != len(self.feature_names)
             or any(not name or name in {"Class", "isFraud", "Is Laundering"}
                    for name in self.feature_names)):
@@ -70,12 +73,16 @@ class NativeFitRequest:
 def native_parameters(request: NativeFitRequest) -> dict[str, object]:
     """Build exactly the parameters passed to the selected native train API."""
     if request.family == "xgboost":
-        return {"objective": "binary:logistic", "eval_metric": "logloss",
+        return {"objective": "binary:logistic",
+                "eval_metric": ("aucpr" if request.early_stop_metric == "average_precision"
+                                else "logloss"),
                 "tree_method": "hist", "device": "cuda" if request.device == "gpu" else "cpu",
                 "seed": request.seed, "nthread": request.workers,
                 "scale_pos_weight": request.class_weight_ratio,
                 **request.hyperparameters}
-    return {"objective": "binary", "metric": "binary_logloss",
+    return {"objective": "binary",
+            "metric": ("average_precision" if request.early_stop_metric == "average_precision"
+                       else "binary_logloss"),
             "device_type": "gpu" if request.device == "gpu" else "cpu",
             "seed": request.seed, "num_threads": request.workers,
             "scale_pos_weight": request.class_weight_ratio,
@@ -241,6 +248,7 @@ def fit_native(request: NativeFitRequest) -> dict:
         "model_bytes": request.model_path.stat().st_size,
         "hyperparameters": request.hyperparameters,
         "class_weight_ratio": request.class_weight_ratio,
+        "early_stop_metric": request.early_stop_metric,
         "native_parameters": params,
     }
     request.result_path.write_text(json.dumps(report, sort_keys=True, indent=2),

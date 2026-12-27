@@ -63,6 +63,7 @@ class IngestReceipt:
     record_fingerprint: str
     exclusion_fingerprint: str
     completed: bool = True
+    feature_set_id: str = "baseline-v1"
 
 
 def _update_fingerprint(digest, value: tuple, *, first: bool) -> None:
@@ -103,6 +104,7 @@ class IndexedFeatureStore:
                          "(source_row INTEGER PRIMARY KEY, reason TEXT NOT NULL)")
         self._db.execute("CREATE TABLE source_provenance "
                          "(dataset_id TEXT NOT NULL, source_sha256 TEXT NOT NULL)")
+        self._db.execute("CREATE TABLE feature_schema (feature_set_id TEXT NOT NULL)")
         self._db.execute("CREATE TABLE record_meta ("
                          "source_row INTEGER PRIMARY KEY, source_bin TEXT NOT NULL, "
                          "bucket, label INTEGER NOT NULL, origin TEXT, destination TEXT, "
@@ -212,8 +214,10 @@ class IndexedFeatureStore:
             receipt = IngestReceipt(
                 self.dataset_id, self.source_file_sha256, accepted, excluded,
                 expected_source_rows, digest.hexdigest(),
-                exclusion_digest.hexdigest(),
+                exclusion_digest.hexdigest(), feature_set_id=config.feature_set_id,
             )
+            self._db.execute("INSERT INTO feature_schema VALUES (?)",
+                             (config.feature_set_id,))
             self._db.commit()
             self._validated = True
             self._receipt = receipt

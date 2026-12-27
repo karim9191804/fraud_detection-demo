@@ -16,6 +16,7 @@ from fraudguard.benchmark.approval import load_execution_approval
 from fraudguard.benchmark.approved_pipeline import execute_approved_research
 from fraudguard.benchmark.disk_temporal import load_candidate_window_profile
 from fraudguard.benchmark.execution_runtime import WorkerLimits, run_bounded_worker
+from fraudguard.benchmark.paysim_quality import EXPERIMENT_ID, FAMILIES
 from fraudguard.datasets.manifest import DatasetManifest
 
 AGGREGATE_RSS_MB = 5120
@@ -28,10 +29,14 @@ PAYSIM_ROWS = 6_362_620
 
 def execute_supervised_paysim(source: Path, *, approval_path: Path,
                               approval_sha256: str, run_root: Path,
-                              python_executable: Path = Path(sys.executable)) -> dict:
+                              python_executable: Path = Path(sys.executable),
+                              quality_experiment: bool = False) -> dict:
     """Enforce an aggregate guard around the existing approved pipeline."""
     root = Path(__file__).resolve().parents[3]
     private_root = root / "data/experiments"
+    if type(quality_experiment) is not bool:
+        raise ValueError("Invalid PaySim experiment mode")
+    experiment_id = EXPERIMENT_ID if quality_experiment else "baseline-v1"
     if (not run_root.resolve().is_relative_to(private_root.resolve())
         or run_root.exists() or not python_executable.is_file()):
         raise ValueError("A fresh private PaySim run directory and runtime are required")
@@ -49,6 +54,7 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
         split_config_id=windows.identity,
         source_file_sha256=windows.source_file_sha256,
         expected_source_rows=windows.expected_source_rows,
+        feature_experiment_id=experiment_id,
     )
     if (not approval.private_local_execution or approval.kaggle_private_execution
         or approval.dataset_id != "paysim-v2"
@@ -57,7 +63,9 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
         or set(approval.allowed_models) != {"xgboost", "lightgbm"}
         or len(windows.validation_windows) != 5
         or approval.max_rss_mb != 4096 or approval.max_scratch_mb != 16384
-        or approval.max_training_seconds != 900 or approval.max_workers != 2):
+        or approval.max_training_seconds != 900 or approval.max_workers != 2
+        or (not quality_experiment and
+            approval.max_pipeline_seconds != MAX_PIPELINE_SECONDS)):
         raise PermissionError("PaySim owner scope or five-fold plan changed")
     if subprocess.check_output(["git", "status", "--porcelain",
                                 "--untracked-files=no"],
@@ -76,13 +84,14 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
         "approval_sha256": approval_sha256,
         "output_dir": str(run_root / "research"),
         "nonce": nonce,
+        "quality_experiment": quality_experiment,
     }, sort_keys=True), encoding="utf-8")
     environment = dict(os.environ)
     environment["FRAUDGUARD_RESEARCH_CONTROLLER_NONCE"] = nonce
     environment["FRAUDGUARD_RESEARCH_CONTROLLER_PID"] = str(os.getpid())
     source_root = str(root / "src")
     environment["PYTHONPATH"] = source_root + os.pathsep + environment.get("PYTHONPATH", "")
-    limits = WorkerLimits(MAX_PIPELINE_SECONDS, AGGREGATE_RSS_MB,
+    limits = WorkerLimits(approval.max_pipeline_seconds, AGGREGATE_RSS_MB,
                           approval.max_scratch_mb, INITIAL_AVAILABLE_RAM_MB,
                           MIN_AVAILABLE_RAM_MB)
     try:
@@ -101,13 +110,21 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
         report = json.loads(report_path.read_text(encoding="utf-8"))
         if (report.get("dataset_id") != "paysim-v2"
             or len(report.get("folds", ())) != 5
-            or report.get("holdout_evaluated") is not False):
+            or report.get("holdout_evaluated") is not False
+            or report.get("feature_experiment_id") != experiment_id):
             raise RuntimeError("Controlled PaySim report violates approved scope")
+        if quality_experiment and any(
+            set(fold.get("families", ())) != {item.name for item in FAMILIES}
+            or any(set(fold["families"][item.name]["models"])
+                   != {"xgboost", "lightgbm"} for item in FAMILIES)
+            for fold in report["folds"]
+        ):
+            raise RuntimeError("Controlled quality experiment is incomplete")
         resources = {"policy": {"aggregate_rss_mb": AGGREGATE_RSS_MB,
                                 "initial_available_ram_mb": INITIAL_AVAILABLE_RAM_MB,
                                 "min_available_ram_mb": MIN_AVAILABLE_RAM_MB,
                                 "scratch_mb": approval.max_scratch_mb,
-                                "pipeline_seconds": MAX_PIPELINE_SECONDS},
+                                "pipeline_seconds": approval.max_pipeline_seconds},
                      "measured": asdict(measured), "code_revision": revision}
         (run_root / "controller-result.json").write_text(
             json.dumps(resources, sort_keys=True, indent=2) + "\n",
@@ -131,6 +148,7 @@ def _child(request_path: Path) -> None:
         output_dir=Path(request["output_dir"]),
         python_executable=Path(sys.executable),
         _controller_nonce=request["nonce"],
+        quality_experiment=request.get("quality_experiment", False),
     )
 
 
