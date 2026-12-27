@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -879,6 +880,9 @@ def test_outer_controller_keeps_incomplete_marker_on_resource_failure(
     monkeypatch.setattr(research_controller, "run_bounded_worker",
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(
                             MemoryError("synthetic aggregate limit exceeded")))
+    if quality_experiment:
+        monkeypatch.setattr(research_controller, "execution_scoped_awake",
+                            nullcontext)
     run_root = ROOT / "data/experiments" / f"test-controller-{uuid.uuid4().hex}"
     try:
         with pytest.raises(MemoryError, match="aggregate limit"):
