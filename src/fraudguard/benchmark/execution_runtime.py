@@ -19,7 +19,7 @@ class WorkerLimits:
     max_supervision_gap_seconds: int = 0
 
     def __post_init__(self) -> None:
-        if (type(self.max_seconds) is not int or not 1 <= self.max_seconds <= 14400
+        if (type(self.max_seconds) is not int or not 1 <= self.max_seconds <= 28800
             or type(self.max_rss_mb) is not int or not 1 <= self.max_rss_mb <= 131072
             or type(self.max_scratch_mb) is not int or not 1 <= self.max_scratch_mb <= 1048576
             or type(self.min_initial_available_ram_mb) is not int

@@ -156,7 +156,8 @@ class IndexedFeatureStore:
 
     def ingest(self, entries: Iterable, config: ScalableFeatureConfig, *,
                expected_source_rows: int,
-               on_excluded=None, temp_directory: Path | None = None) -> IngestReceipt:
+               on_excluded=None, on_feature=None,
+               temp_directory: Path | None = None) -> IngestReceipt:
         """Publish only after complete consumption and contiguous source-row validation."""
         if (self._closed or self._failed or self._validated
             or config.dataset_id != self.dataset_id
@@ -178,6 +179,8 @@ class IndexedFeatureStore:
                                            temp_directory=temp_directory)) as stream:
                 for item in stream:
                     self.add(item)
+                    if on_feature is not None:
+                        on_feature(item)
                     record = item.record
                     self._db.execute(
                         "INSERT INTO record_meta VALUES (?, ?, ?, ?, ?, ?, ?)",

@@ -22,6 +22,7 @@ from fraudguard.benchmark.paysim_quality import (  # noqa: E402
 )
 from fraudguard.benchmark.pipeline import BoostingRunConfig  # noqa: E402
 from fraudguard.benchmark.scalable import ScalableFeatureConfig  # noqa: E402
+from fraudguard.datasets.manifest import sha256_file  # noqa: E402
 
 SOURCE_SHA = "b" * 64
 
@@ -72,10 +73,11 @@ def main() -> None:
                 ) for family in ("xgboost", "lightgbm")
             }
             summary = []
+            first_family_result = None
             for feature_family in FAMILIES:
                 result = _run_fold_feature_family(
                     store, fold, dataset_id="paysim-v2", receipt=receipt,
-                    folder=folder / feature_family.name,
+                    folder=folder / "fold-1" / feature_family.name,
                     selected_features=feature_family.selected_features,
                     configs=configs, approval=approval_limits,
                     output_dir=folder, python_executable=Path(sys.executable),
@@ -92,10 +94,53 @@ def main() -> None:
                                     "model_family": model_family,
                                     "feature_columns": len(result["feature_names"]),
                                     "best_iteration": report["best_iteration"]})
+                if feature_family.name == "transactional":
+                    first_family_result = result
+            if first_family_result is None:
+                raise RuntimeError("Synthetic reuse source missing")
+            reused = {}
+            for model_family, model_report in first_family_result["models"].items():
+                family_path = folder / "fold-1/transactional"
+                artifacts = (
+                    family_path / "preprocessing.json",
+                    family_path / (f"{model_family}.json" if model_family == "xgboost"
+                                   else f"{model_family}.txt"),
+                    family_path / f"{model_family}-result.json",
+                    family_path / f"{model_family}-outer-validation.jsonl",
+                )
+                reused[f"1:transactional:{model_family}"] = {
+                    "report": model_report,
+                    "files": {
+                        path.relative_to(folder).as_posix(): {
+                            "sha256": sha256_file(path), "bytes": path.stat().st_size,
+                        } for path in artifacts
+                    },
+                }
+            recovered_root = folder / "recovered"
+            recovered_root.mkdir()
+
+            def reject_new_fit() -> None:
+                raise RuntimeError("Synthetic recovery attempted an extra fit")
+
+            restored = _run_fold_feature_family(
+                store, fold, dataset_id="paysim-v2", receipt=receipt,
+                folder=recovered_root / "fold-1/transactional",
+                selected_features=FAMILIES[0].selected_features,
+                configs=configs, approval=approval_limits,
+                output_dir=recovered_root, python_executable=Path(sys.executable),
+                early_stop_metric="average_precision",
+                holdout_start=plan.holdout_window[0], synthetic_fixture=True,
+                before_first_fit=reject_new_fit, feature_family_name="transactional",
+                reused_pairs=reused, reused_root=folder,
+            )
+            if any(report["provenance"] != "RECOVERY_VERIFIED_REUSE"
+                   for report in restored["models"].values()):
+                raise RuntimeError("Synthetic verified reuse did not preserve both pairs")
             print(json.dumps({"fixture": "SYNTHETIC_ONLY",
                               "experiment_id": EXPERIMENT_ID,
                               "folds_planned": len(plan.folds),
                               "holdout_sealed": plan.holdout_sealed,
+                              "reused_verified_pairs_without_new_fit": 2,
                               "fit_class_ratio": 9.0,
                               "results": summary}, sort_keys=True))
 

@@ -360,6 +360,34 @@ def test_execution_approval_rejects_wrong_models_and_unbounded_values():
         ExecutionApproval.model_validate({**record.model_dump(), "max_workers": 100})
 
 
+def test_quality_recovery_requires_new_checkpoint_bound_approval(tmp_path):
+    from fraudguard.benchmark.paysim_quality import EXPERIMENT_ID
+
+    manifest = _manifest()
+    base = _approval(manifest)
+    with pytest.raises(ValueError, match="quality recovery"):
+        ExecutionApproval.model_validate({
+            **base.model_dump(), "feature_experiment_id": EXPERIMENT_ID,
+            "quality_recovery_checkpoint_sha256": "a" * 64,
+        })
+    recovery = ExecutionApproval.model_validate({
+        **base.model_dump(), "feature_experiment_id": EXPERIMENT_ID,
+        "quality_recovery_checkpoint_sha256": "a" * 64,
+        "quality_original_approval_sha256": "b" * 64,
+    })
+    path = tmp_path / "recovery-approval.json"
+    path.write_text(recovery.model_dump_json(), encoding="utf-8")
+    kwargs = dict(expected_record_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                  manifest=manifest, code_revision=CODE_SHA,
+                  split_config_id=SPLIT_SHA, source_file_sha256=FILE_SHA,
+                  expected_source_rows=12, feature_experiment_id=EXPERIMENT_ID)
+    with pytest.raises(PermissionError, match="checkpoint"):
+        load_execution_approval(path, **kwargs)
+    assert load_execution_approval(
+        path, **kwargs, quality_recovery_checkpoint_sha256="a" * 64,
+    ) == recovery
+
+
 def test_baseline_execution_approval_cannot_select_new_stop_metric(tmp_path):
     paths = tuple(tmp_path / name for name in (
         "train-x", "train-y", "early-x", "early-y",

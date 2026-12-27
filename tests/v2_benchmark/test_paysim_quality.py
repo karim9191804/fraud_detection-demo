@@ -1,24 +1,58 @@
 """PaySim quality features use source-time history and preserve v1 artifacts."""
 
+import json
 from decimal import Decimal, localcontext
 from pathlib import Path
 from random import Random
 
 import pytest
 
+from fraudguard.benchmark.approval import ExecutionApproval
 from fraudguard.benchmark.contracts import HEADERS, adapt_row
 from fraudguard.benchmark.indexed_store import IndexedFeatureStore
 from fraudguard.benchmark.paysim_quality import (
     BEHAVIORAL,
+    EXPERIMENT_ID,
     FAMILIES,
     INTERACTION,
     TRANSACTIONAL,
 )
 from fraudguard.benchmark.preprocessing import PreprocessConfig, fit_for_rows_indexed
+from fraudguard.benchmark.quality_checkpoint import (
+    JOURNAL_NAME,
+    initialize_quality_journal,
+    load_quality_checkpoint,
+    record_quality_pair,
+)
+from fraudguard.benchmark.quality_consumption import (
+    consume_quality_authorization,
+    planned_pairs,
+    require_quality_unconsumed,
+    validate_quality_consumption,
+)
 from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
 from fraudguard.benchmark.scalable import ScalableFeatureConfig, iter_feature_rows
+from fraudguard.datasets.manifest import sha256_file
 
 HASH = "a" * 64
+
+
+def quality_approval() -> ExecutionApproval:
+    return ExecutionApproval(
+        status="APPROVED", scope="RESEARCH_ONLY", dataset_id="paysim-v2",
+        code_revision="c" * 40, dataset_manifest_id="d" * 64,
+        source_file_sha256=HASH, expected_source_rows=10,
+        split_config_id="e" * 64,
+        allowed_models=("xgboost", "lightgbm"),
+        model_config_ids={"xgboost": "f" * 64, "lightgbm": "1" * 64},
+        max_rss_mb=4096, max_scratch_mb=16384,
+        max_training_seconds=900, max_pipeline_seconds=20000,
+        max_workers=2, owner_approval_reference="TEST-ONLY",
+        legal_clearance_reference="TEST-ONLY",
+        acquisition_lineage_reference="TEST-ONLY",
+        kaggle_private_execution=False, private_local_execution=True,
+        feature_experiment_id=EXPERIMENT_ID,
+    )
 
 
 def record(row: int, step: int, amount: str, origin: str = "A",
@@ -181,6 +215,170 @@ def test_v1_and_other_datasets_cannot_acquire_quality_schema():
                               feature_set_id="paysim-quality-v2")
     with pytest.raises(ValueError, match="Invalid scalable"):
         ScalableFeatureConfig("paysim-v2", HASH, feature_set_id="unknown")
+
+
+def test_quality_diagnostic_failure_invalidates_incomplete_store(tmp_path):
+    path = tmp_path / "incomplete.sqlite3"
+    config = ScalableFeatureConfig(
+        "paysim-v2", HASH, source_is_ordered=True,
+        feature_set_id="paysim-quality-v2",
+    )
+
+    def fail(_item):
+        raise RuntimeError("diagnostic failed")
+
+    with IndexedFeatureStore(path, "paysim-v2", HASH) as store:
+        with pytest.raises(RuntimeError, match="diagnostic failed"):
+            store.ingest(ROWS, config, expected_source_rows=len(ROWS),
+                         on_feature=fail)
+        with pytest.raises(RuntimeError, match="no completed"):
+            _ = store.receipt
+    assert not path.exists()
+
+
+def test_quality_authorization_is_durable_single_use(tmp_path):
+    approval = quality_approval()
+    digest = "2" * 64
+    execution = "3" * 32
+    output = tmp_path / "private-run"
+    require_quality_unconsumed(tmp_path, digest)
+    assert len(planned_pairs()) == 30
+    receipt = consume_quality_authorization(
+        tmp_path, digest, approval, execution_id=execution, output_dir=output,
+    )
+    assert validate_quality_consumption(
+        tmp_path, digest, approval, execution_id=execution, output_dir=output,
+    ) == receipt
+    with pytest.raises(PermissionError, match="already consumed"):
+        require_quality_unconsumed(tmp_path, digest)
+    with pytest.raises(PermissionError, match="consumed by another"):
+        consume_quality_authorization(
+            tmp_path, digest, approval, execution_id=execution, output_dir=output,
+        )
+    payload = json.loads(receipt.read_text(encoding="utf-8"))
+    payload["authorized_pairs"].pop()
+    receipt.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(PermissionError, match="identity changed"):
+        validate_quality_consumption(
+            tmp_path, digest, approval, execution_id=execution, output_dir=output,
+        )
+
+
+def test_quality_campaign_deadline_is_bounded():
+    from fraudguard.benchmark.execution_runtime import WorkerLimits
+
+    assert WorkerLimits(28800, 5120, 16384, 6144, 1024, 30).max_seconds == 28800
+    with pytest.raises(ValueError, match="Invalid supervised"):
+        WorkerLimits(28801, 5120, 16384, 6144, 1024, 30)
+
+
+def test_quality_checkpoint_verifies_completed_pair_before_reuse(tmp_path):
+    private_root = tmp_path / "data/experiments"
+    output = private_root / "interrupted/research"
+    pair_dir = output / "fold-1/transactional"
+    pair_dir.mkdir(parents=True)
+    (output / "INCOMPLETE_RUN").write_text("incomplete", encoding="utf-8")
+    approval = quality_approval()
+    digest = "2" * 64
+    execution = "3" * 32
+    receipt_path = consume_quality_authorization(
+        tmp_path, digest, approval, execution_id=execution, output_dir=output,
+    )
+    journal = output / JOURNAL_NAME
+    initialize_quality_journal(
+        journal, code_revision=approval.code_revision,
+        approval_sha256=digest, source_sha256=HASH,
+        record_fingerprint="4" * 64, exclusion_fingerprint="5" * 64,
+        plan_identity="6" * 64, execution_id=execution,
+        recovery_checkpoint_sha256=None,
+    )
+    artifacts = tuple(pair_dir / name for name in (
+        "preprocessing.json", "xgboost.json", "xgboost-result.json",
+        "xgboost-outer-validation.jsonl",
+    ))
+    for index, artifact in enumerate(artifacts):
+        artifact.write_text(f"synthetic-{index}", encoding="utf-8")
+    report = {"preprocessing_sha256": sha256_file(artifacts[0]),
+              "model_sha256": sha256_file(artifacts[1]),
+              "native_result_sha256": sha256_file(artifacts[2]),
+              "outer_predictions": {"sha256": sha256_file(artifacts[3])}}
+    with pytest.raises(ValueError, match="pair order"):
+        record_quality_pair(journal, pair=(2, "transactional", "xgboost"),
+                            report=report, artifacts=artifacts)
+    record_quality_pair(journal, pair=(1, "transactional", "xgboost"),
+                        report=report, artifacts=artifacts)
+    checkpoint_sha = sha256_file(journal)
+    loaded = load_quality_checkpoint(
+        journal, expected_sha256=checkpoint_sha, private_root=private_root,
+        source_sha256=HASH, code_revision=approval.code_revision,
+    )
+    assert loaded["completed_order"] == ["1:transactional:xgboost"]
+    receipt_bytes = receipt_path.read_bytes()
+    altered_receipt = json.loads(receipt_bytes)
+    altered_receipt["authorized_pairs"].pop()
+    receipt_path.write_text(json.dumps(altered_receipt), encoding="utf-8")
+    with pytest.raises(PermissionError, match="receipt changed"):
+        load_quality_checkpoint(
+            journal, expected_sha256=checkpoint_sha, private_root=private_root,
+            source_sha256=HASH, code_revision=approval.code_revision,
+        )
+    receipt_path.write_bytes(receipt_bytes)
+    artifacts[1].write_text("tampered", encoding="utf-8")
+    with pytest.raises(PermissionError, match="artifact integrity"):
+        load_quality_checkpoint(
+            journal, expected_sha256=checkpoint_sha, private_root=private_root,
+            source_sha256=HASH, code_revision=approval.code_revision,
+        )
+
+
+def test_quality_checkpoint_accepts_all_30_pairs_after_failed_publication(tmp_path):
+    private_root = tmp_path / "data/experiments"
+    output = private_root / "failed-publication/research"
+    output.mkdir(parents=True)
+    (output / "INCOMPLETE_RUN").write_text("incomplete", encoding="utf-8")
+    approval = quality_approval()
+    digest = "2" * 64
+    execution = "3" * 32
+    consume_quality_authorization(
+        tmp_path, digest, approval, execution_id=execution, output_dir=output,
+    )
+    journal = output / JOURNAL_NAME
+    initialize_quality_journal(
+        journal, code_revision=approval.code_revision,
+        approval_sha256=digest, source_sha256=HASH,
+        record_fingerprint="4" * 64, exclusion_fingerprint="5" * 64,
+        plan_identity="6" * 64, execution_id=execution,
+        recovery_checkpoint_sha256=None,
+    )
+    for fold, family, model in planned_pairs():
+        directory = output / f"fold-{fold}" / family
+        directory.mkdir(parents=True, exist_ok=True)
+        artifacts = tuple(directory / name for name in (
+            "preprocessing.json", f"{model}{'.json' if model == 'xgboost' else '.txt'}",
+            f"{model}-result.json", f"{model}-outer-validation.jsonl",
+        ))
+        for artifact in artifacts:
+            if not artifact.exists():
+                artifact.write_text(artifact.name, encoding="utf-8")
+        report = {"preprocessing_sha256": sha256_file(artifacts[0]),
+                  "model_sha256": sha256_file(artifacts[1]),
+                  "native_result_sha256": sha256_file(artifacts[2]),
+                  "outer_predictions": {"sha256": sha256_file(artifacts[3])}}
+        record_quality_pair(journal, pair=(fold, family, model),
+                            report=report, artifacts=artifacts)
+    loaded = load_quality_checkpoint(
+        journal, expected_sha256=sha256_file(journal),
+        private_root=private_root, source_sha256=HASH,
+        code_revision=approval.code_revision,
+    )
+    assert len(loaded["completed_order"]) == 30
+    (output / "research-report.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(PermissionError, match="Unverified incomplete"):
+        load_quality_checkpoint(
+            journal, expected_sha256=sha256_file(journal),
+            private_root=private_root, source_sha256=HASH,
+            code_revision=approval.code_revision,
+        )
 
 
 @pytest.mark.parametrize("family,expected", [
