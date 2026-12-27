@@ -8,7 +8,12 @@ import pytest
 
 from fraudguard.benchmark.contracts import HEADERS, adapt_row
 from fraudguard.benchmark.indexed_store import IndexedFeatureStore
-from fraudguard.benchmark.paysim_quality import BEHAVIORAL, FAMILIES, TRANSACTIONAL
+from fraudguard.benchmark.paysim_quality import (
+    BEHAVIORAL,
+    FAMILIES,
+    INTERACTION,
+    TRANSACTIONAL,
+)
 from fraudguard.benchmark.preprocessing import PreprocessConfig, fit_for_rows_indexed
 from fraudguard.benchmark.real_estimators import NativeFitRequest, native_parameters
 from fraudguard.benchmark.scalable import ScalableFeatureConfig, iter_feature_rows
@@ -145,7 +150,9 @@ def test_family_selection_and_fit_only_schema(tmp_path):
         assert store.receipt.feature_set_id == "paysim-quality-v2"
         assert FAMILIES[0].selected_features == TRANSACTIONAL
         assert FAMILIES[1].selected_features == BEHAVIORAL
-        assert FAMILIES[2].selected_features == TRANSACTIONAL + BEHAVIORAL
+        assert FAMILIES[2].selected_features == (
+            TRANSACTIONAL + BEHAVIORAL + INTERACTION
+        )
         for family in FAMILIES:
             fitted = fit_for_rows_indexed(
                 (2, 3, 4, 5), store,
@@ -159,6 +166,9 @@ def test_family_selection_and_fit_only_schema(tmp_path):
                 assert "prior_pair_count" not in names
             else:
                 assert "prior_pair_count" in names
+            if family.name != "combined":
+                assert not any(name.startswith("origin_amount_pattern")
+                               for name in names)
 
 
 def test_v1_and_other_datasets_cannot_acquire_quality_schema():

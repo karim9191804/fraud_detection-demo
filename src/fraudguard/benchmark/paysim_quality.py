@@ -25,9 +25,10 @@ BEHAVIORAL = (
     "prior_origin_count", "prior_destination_count",
     "prior_origin_count_24_steps", "prior_destination_count_24_steps",
     "prior_origin_amount_24_steps", "prior_destination_amount_24_steps",
-    "prior_pair_count", "origin_amount_pattern_24_steps",
-    "destination_amount_pattern_24_steps",
+    "prior_pair_count",
 )
+INTERACTION = ("origin_amount_pattern_24_steps",
+               "destination_amount_pattern_24_steps")
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class FeatureFamily:
             or self.selected_features != {
                 "transactional": TRANSACTIONAL,
                 "behavioral": BEHAVIORAL,
-                "combined": TRANSACTIONAL + BEHAVIORAL,
+                "combined": TRANSACTIONAL + BEHAVIORAL + INTERACTION,
             }[self.name]):
             raise ValueError("Invalid PaySim quality feature family")
 
@@ -48,7 +49,7 @@ class FeatureFamily:
 FAMILIES = tuple(FeatureFamily(name, selected) for name, selected in (
     ("transactional", TRANSACTIONAL),
     ("behavioral", BEHAVIORAL),
-    ("combined", TRANSACTIONAL + BEHAVIORAL),
+    ("combined", TRANSACTIONAL + BEHAVIORAL + INTERACTION),
 ))
 
 EXPERIMENT_DESCRIPTOR = {
@@ -181,7 +182,9 @@ def iter_quality_feature_rows(
                     ("destination_amount_pattern_24_steps",
                      _amount_pattern(amount, destination_count, destination_amount)),
                 )
-                if tuple(name for name, _ in values) != TRANSACTIONAL + BEHAVIORAL:
+                if tuple(name for name, _ in values) != (
+                    TRANSACTIONAL + BEHAVIORAL + INTERACTION
+                ):
                     raise ValueError("PaySim quality feature schema mismatch")
                 yield FeatureRow(record, values)
                 for key in (origin_key, destination_key):
