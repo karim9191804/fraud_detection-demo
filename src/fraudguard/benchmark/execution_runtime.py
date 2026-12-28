@@ -19,7 +19,7 @@ class WorkerLimits:
     max_supervision_gap_seconds: int = 0
 
     def __post_init__(self) -> None:
-        if (type(self.max_seconds) is not int or not 1 <= self.max_seconds <= 14400
+        if (type(self.max_seconds) is not int or not 1 <= self.max_seconds <= 28800
             or type(self.max_rss_mb) is not int or not 1 <= self.max_rss_mb <= 131072
             or type(self.max_scratch_mb) is not int or not 1 <= self.max_scratch_mb <= 1048576
             or type(self.min_initial_available_ram_mb) is not int
@@ -119,12 +119,14 @@ def _check_supervision_timing(elapsed: float, sample_gap: float,
 
 def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                        limits: WorkerLimits,
+                       external_scratch_bytes: int = 0,
                        environment: dict[str, str] | None = None,
                        log_path: Path | None = None,
                        trace_path: Path | None = None,
                        require_process_tree: bool = False) -> WorkerResult:
     """Kill a worker on timeout or measured resource violation; no shell fallback."""
-    if not command or not scratch.is_dir():
+    if (not command or not scratch.is_dir()
+        or type(external_scratch_bytes) is not int or external_scratch_bytes < 0):
         raise ValueError("Worker command and scratch directory required")
     psutil = None
     if require_process_tree:
@@ -201,7 +203,7 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                 except psutil.NoSuchProcess:
                     if process.poll() is None:
                         raise RuntimeError("Native worker escaped process supervision") from None
-            current_scratch = _scratch_bytes(scratch)
+            current_scratch = _scratch_bytes(scratch) + external_scratch_bytes
             peak_scratch = max(peak_scratch, current_scratch)
             available_ram = (_available_ram_bytes() if limits.min_available_ram_mb
                              else None)
@@ -227,7 +229,7 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                                   limits)
         if not scratch.is_dir():
             raise RuntimeError("Supervised scratch directory disappeared")
-        final_scratch = _scratch_bytes(scratch)
+        final_scratch = _scratch_bytes(scratch) + external_scratch_bytes
         peak_scratch = max(peak_scratch, final_scratch)
         final_available_ram = (_available_ram_bytes()
                                if limits.min_available_ram_mb else None)
@@ -239,7 +241,8 @@ def run_bounded_worker(command: tuple[str, ...], *, scratch: Path,
                 "available_physical_ram_bytes": final_available_ram,
             }, sort_keys=True) + "\n")
             trace_file.flush()
-            peak_scratch = max(peak_scratch, _scratch_bytes(scratch))
+            peak_scratch = max(peak_scratch, _scratch_bytes(scratch)
+                               + external_scratch_bytes)
         if peak_scratch > limits.max_scratch_mb * 1024 * 1024:
             raise RuntimeError("Supervised process scratch budget exceeded")
         if (final_available_ram is not None

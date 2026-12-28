@@ -38,7 +38,9 @@ def run_native_fit(request: NativeFitRequest, *, scratch: Path, limits: WorkerLi
             or limits.max_seconds > approval.max_training_seconds
             or limits.max_rss_mb > approval.max_rss_mb
             or limits.max_scratch_mb > approval.max_scratch_mb
-            or request.workers > approval.max_workers):
+            or request.workers > approval.max_workers
+            or (approval.feature_experiment_id == "baseline-v1"
+                and request.early_stop_metric != "logloss")):
             raise PermissionError("Public benchmark fitting requires matching owner approval")
     if (not request.model_path.resolve().is_relative_to(scratch.resolve())
         or not request.result_path.resolve().is_relative_to(scratch.resolve())):
@@ -71,6 +73,7 @@ def run_native_fit(request: NativeFitRequest, *, scratch: Path, limits: WorkerLi
             or tuple(report.get("feature_names", ())) != request.feature_names
             or report.get("class_order") != [0, 1]
             or report.get("class_weight_ratio") != request.class_weight_ratio
+            or report.get("early_stop_metric") != request.early_stop_metric
             or report.get("native_parameters", {}).get("scale_pos_weight")
             != request.class_weight_ratio):
             raise RuntimeError("Native artifact schema mismatch")

@@ -39,7 +39,7 @@ def _fixture(folder: Path) -> dict[str, Path]:
     return paths
 
 
-def _run(family: str, root: Path) -> dict:
+def _run(family: str, root: Path, *, early_stop_metric: str = "logloss") -> dict:
     with TemporaryDirectory(prefix=f"{family}-", dir=root,
                             ignore_cleanup_errors=True) as directory:
         folder = Path(directory)
@@ -55,6 +55,7 @@ def _run(family: str, root: Path) -> dict:
                                        else "candidate.txt"),
             result_path=folder / "result.json",
             hyperparameters={"learning_rate": 0.1},
+            early_stop_metric=early_stop_metric,
         )
         try:
             result = run_native_fit(request, scratch=folder,
@@ -69,6 +70,7 @@ def _run(family: str, root: Path) -> dict:
         report = result.report
         if (report["class_order"] != [0, 1] or report["device_used"] != "cpu"
             or report["feature_names"] != list(request.feature_names)
+            or report["early_stop_metric"] != early_stop_metric
             or report["reload_max_abs_error"] > 1e-8
             or report["validation_metrics"]["observations"] != 30):
             raise RuntimeError("Actual estimator smoke validation failed")
@@ -82,6 +84,7 @@ def _run(family: str, root: Path) -> dict:
                            atol=1e-8, rtol=0):
             raise RuntimeError("Saved native inference differs from validation")
         return {"family": family, "version": report["library_version"],
+                "early_stop_metric": early_stop_metric,
                 "best_iteration": report["best_iteration"],
                 "average_precision": report["validation_metrics"]["average_precision"],
                 "model_bytes": report["model_bytes"],
@@ -185,6 +188,10 @@ def main() -> None:
             raise RuntimeError(f"{family} synthetic probabilities are not reproducible")
         first.pop("probabilities")
         summaries.append(first)
+        precision_selected = _run(family, scratch,
+                                  early_stop_metric="average_precision")
+        precision_selected.pop("probabilities")
+        summaries.append(precision_selected)
     print(json.dumps({"fixture": "SYNTHETIC_ONLY", "results": summaries},
                      sort_keys=True))
 

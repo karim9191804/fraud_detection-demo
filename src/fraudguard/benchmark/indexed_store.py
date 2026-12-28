@@ -63,6 +63,7 @@ class IngestReceipt:
     record_fingerprint: str
     exclusion_fingerprint: str
     completed: bool = True
+    feature_set_id: str = "baseline-v1"
 
 
 def _update_fingerprint(digest, value: tuple, *, first: bool) -> None:
@@ -95,6 +96,7 @@ class IndexedFeatureStore:
         self._validated = False
         self._failed = False
         self._closed = False
+        self._read_only = False
         self._receipt: IngestReceipt | None = None
         self._db = sqlite3.connect(path)
         self._db.execute("CREATE TABLE IF NOT EXISTS feature_row "
@@ -103,6 +105,7 @@ class IndexedFeatureStore:
                          "(source_row INTEGER PRIMARY KEY, reason TEXT NOT NULL)")
         self._db.execute("CREATE TABLE source_provenance "
                          "(dataset_id TEXT NOT NULL, source_sha256 TEXT NOT NULL)")
+        self._db.execute("CREATE TABLE feature_schema (feature_set_id TEXT NOT NULL)")
         self._db.execute("CREATE TABLE record_meta ("
                          "source_row INTEGER PRIMARY KEY, source_bin TEXT NOT NULL, "
                          "bucket, label INTEGER NOT NULL, origin TEXT, destination TEXT, "
@@ -110,6 +113,23 @@ class IndexedFeatureStore:
         self._db.execute("CREATE INDEX record_bucket ON record_meta(bucket, ingest_order)")
         self._db.execute("INSERT INTO source_provenance VALUES (?, ?)",
                          (dataset_id, source_file_sha256))
+
+    @classmethod
+    def _open_readonly_unchecked(cls, path: Path, receipt: IngestReceipt) -> "IndexedFeatureStore":
+        """Construct a read-only handle after external artifact verification."""
+        store = cls.__new__(cls)
+        store.dataset_id = receipt.dataset_id
+        store.source_file_sha256 = receipt.source_file_sha256
+        store.path = path
+        store._validated = True
+        store._failed = False
+        store._closed = False
+        store._read_only = True
+        store._receipt = receipt
+        store._db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1",
+                                    uri=True)
+        store._db.execute("PRAGMA query_only=ON")
+        return store
 
     def __enter__(self) -> "IndexedFeatureStore":
         return self
@@ -121,6 +141,10 @@ class IndexedFeatureStore:
 
     def close(self) -> None:
         if self._closed:
+            return
+        if self._read_only:
+            self._db.close()
+            self._closed = True
             return
         if self._validated and not self._failed:
             self._db.commit()
@@ -154,7 +178,8 @@ class IndexedFeatureStore:
 
     def ingest(self, entries: Iterable, config: ScalableFeatureConfig, *,
                expected_source_rows: int,
-               on_excluded=None, temp_directory: Path | None = None) -> IngestReceipt:
+               on_excluded=None, on_feature=None,
+               temp_directory: Path | None = None) -> IngestReceipt:
         """Publish only after complete consumption and contiguous source-row validation."""
         if (self._closed or self._failed or self._validated
             or config.dataset_id != self.dataset_id
@@ -176,6 +201,8 @@ class IndexedFeatureStore:
                                            temp_directory=temp_directory)) as stream:
                 for item in stream:
                     self.add(item)
+                    if on_feature is not None:
+                        on_feature(item)
                     record = item.record
                     self._db.execute(
                         "INSERT INTO record_meta VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -212,8 +239,10 @@ class IndexedFeatureStore:
             receipt = IngestReceipt(
                 self.dataset_id, self.source_file_sha256, accepted, excluded,
                 expected_source_rows, digest.hexdigest(),
-                exclusion_digest.hexdigest(),
+                exclusion_digest.hexdigest(), feature_set_id=config.feature_set_id,
             )
+            self._db.execute("INSERT INTO feature_schema VALUES (?)",
+                             (config.feature_set_id,))
             self._db.commit()
             self._validated = True
             self._receipt = receipt
