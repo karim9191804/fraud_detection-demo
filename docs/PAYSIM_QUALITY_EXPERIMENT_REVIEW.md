@@ -49,4 +49,31 @@ The current revision is **not an execution approval**. A reviewed final code SHA
 
 The first full-source no-fit diagnostic exceeded its 7,200-second preflight deadline during history construction. A tooling restart interrupted the parent resource supervisor while its child continued, leaving a gap in the aggregate trace. This attempt is therefore **not** complete resource acceptance, regardless of whether its aggregate feature summary later finishes. The preflight script now allows up to 14,400 seconds for a fresh supervised diagnostic only; this does not change the 900-second native-fit limit or authorize a 30-fit campaign deadline. A complete supervised resource measurement and independent acceptance remain prerequisites to the external execution approval.
 
+## Completed supervised preflight and verified reuse work
+
+The fresh supervised run `paysim_quality_preflight_20261228T102545Z` completed
+all 6,362,620 rows with zero exclusions, five chronological folds and the
+final holdout sealed. Its 11,791.563-second duration, 537,509,888-byte peak
+process RSS, 6,510,915,469-byte peak scratch and 10,842 supervision samples
+were within the preflight limits. The 11-feature diagnostics, Cold Start
+cohorts, reference matrices and limitations are documented in
+`PAYSIM_FEATURE_STORE_REUSE.md` with artifact hashes and fold class support.
+The completed SQLite store is retained privately, outside Git.
+
+PR #17 now adds a reviewable read-only store reuse path and an optional
+evidence digest in the external execution approval. The original completed
+store and its reports are not modified. Training remains blocked until the
+reuse evidence, final code revision, required CI, independent review and a
+new owner-approved 30-fit execution record have all been verified. No quality
+fit or holdout scoring has occurred.
+
 At this hardening checkpoint, the complete V2 suite passed **386 tests**; Ruff, compilation and `pip check` passed in both existing environments. Native XGBoost and LightGBM synthetic smokes, the five-fold synthetic pipeline, the PaySim baseline smoke and the three-family quality smoke passed. The quality smoke confirmed two verified pair artifacts were reused without new fits. `/health` returned 200 and `/ready` returned 503. These are local results for the uncommitted worktree at the time of measurement; CI status for the final pushed SHA must be recorded separately. No public quality model was fitted.
+
+At the subsequent Feature Store reuse checkpoint, the full V2 suite passed
+**398 tests** (the 386-test baseline preserved), Ruff and Python 3.11
+compilation passed, and `pip check` passed in the foundation and isolated ML
+environments. Synthetic native, pipeline, baseline and quality smokes passed;
+the API again returned `/health` 200 and `/ready` 503. The finalized 3.74-GB
+store passed full SQLite, row-fingerprint and read-only verification without
+changing its hash. The local review does not replace the final PR SHA checks,
+independent GO/NO-GO decision or external training approval.

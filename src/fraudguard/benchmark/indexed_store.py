@@ -96,6 +96,7 @@ class IndexedFeatureStore:
         self._validated = False
         self._failed = False
         self._closed = False
+        self._read_only = False
         self._receipt: IngestReceipt | None = None
         self._db = sqlite3.connect(path)
         self._db.execute("CREATE TABLE IF NOT EXISTS feature_row "
@@ -113,6 +114,23 @@ class IndexedFeatureStore:
         self._db.execute("INSERT INTO source_provenance VALUES (?, ?)",
                          (dataset_id, source_file_sha256))
 
+    @classmethod
+    def _open_readonly_unchecked(cls, path: Path, receipt: IngestReceipt) -> "IndexedFeatureStore":
+        """Construct a read-only handle after external artifact verification."""
+        store = cls.__new__(cls)
+        store.dataset_id = receipt.dataset_id
+        store.source_file_sha256 = receipt.source_file_sha256
+        store.path = path
+        store._validated = True
+        store._failed = False
+        store._closed = False
+        store._read_only = True
+        store._receipt = receipt
+        store._db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1",
+                                    uri=True)
+        store._db.execute("PRAGMA query_only=ON")
+        return store
+
     def __enter__(self) -> "IndexedFeatureStore":
         return self
 
@@ -123,6 +141,10 @@ class IndexedFeatureStore:
 
     def close(self) -> None:
         if self._closed:
+            return
+        if self._read_only:
+            self._db.close()
+            self._closed = True
             return
         if self._validated and not self._failed:
             self._db.commit()

@@ -339,6 +339,21 @@ def test_execution_approval_requires_independent_digest_and_matching_scope(tmp_p
     assert load_execution_approval(
         quality_path, **quality_kwargs, feature_experiment_id=EXPERIMENT_ID,
     ) == quality_record
+    reuse_record = quality_record.model_copy(update={
+        "feature_store_reuse_sha256": "f" * 64,
+    })
+    reuse_path = tmp_path / "reuse-approval.json"
+    reuse_path.write_text(reuse_record.model_dump_json(), encoding="utf-8")
+    reuse_kwargs = {**quality_kwargs, "expected_record_sha256": hashlib.sha256(
+        reuse_path.read_bytes()).hexdigest(), "feature_experiment_id": EXPERIMENT_ID}
+    with pytest.raises(PermissionError, match="reuse"):
+        load_execution_approval(reuse_path, **reuse_kwargs)
+    assert load_execution_approval(
+        reuse_path, **reuse_kwargs, feature_store_reuse_sha256="f" * 64,
+    ) == reuse_record
+    with pytest.raises(ValueError, match="reuse"):
+        ExecutionApproval.model_validate({**record.model_dump(),
+                                          "feature_store_reuse_sha256": "f" * 64})
     with pytest.raises(PermissionError, match="digest"):
         load_execution_approval(path, **{**kwargs, "expected_record_sha256": "0" * 64})
     with pytest.raises(PermissionError, match="not approved"):
@@ -543,6 +558,18 @@ def test_short_worker_final_scratch_breach_is_rejected(tmp_path):
         run_bounded_worker((sys.executable, "-c", writer,
                             str(tmp_path / "short-worker-output")),
                            scratch=tmp_path, limits=WorkerLimits(10, 512, 1))
+
+
+def test_reused_external_store_counts_toward_aggregate_scratch(tmp_path):
+    command = (sys.executable, "-c", "import time; time.sleep(2)")
+    with pytest.raises(ValueError, match="Worker command"):
+        run_bounded_worker(command, scratch=tmp_path,
+                           limits=WorkerLimits(10, 512, 1),
+                           external_scratch_bytes=-1)
+    with pytest.raises(RuntimeError, match="scratch budget"):
+        run_bounded_worker(command, scratch=tmp_path,
+                           limits=WorkerLimits(10, 512, 1),
+                           external_scratch_bytes=1024 * 1024 + 1)
 
 
 def test_final_scratch_check_records_peak_and_kills_known_descendant(

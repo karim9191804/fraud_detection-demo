@@ -36,6 +36,7 @@ class ExecutionApproval(BaseModel):
     kaggle_private_execution: bool
     private_local_execution: bool = False
     feature_experiment_id: str = "baseline-v1"
+    feature_store_reuse_sha256: str | None = None
     quality_recovery_checkpoint_sha256: str | None = None
     quality_original_approval_sha256: str | None = None
 
@@ -60,6 +61,12 @@ class ExecutionApproval(BaseModel):
                  or any(char not in "0123456789abcdef"
                         for char in self.feature_experiment_id))):
             raise ValueError("Invalid feature experiment authorization")
+        if (self.feature_store_reuse_sha256 is not None
+            and (self.feature_experiment_id == "baseline-v1"
+                 or len(self.feature_store_reuse_sha256) != 64
+                 or any(char not in "0123456789abcdef"
+                        for char in self.feature_store_reuse_sha256))):
+            raise ValueError("Invalid feature-store reuse authorization")
         recovery = (self.quality_recovery_checkpoint_sha256,
                     self.quality_original_approval_sha256)
         if (any(value is not None for value in recovery)
@@ -76,6 +83,7 @@ def load_execution_approval(path: Path, *, expected_record_sha256: str,
                             split_config_id: str, source_file_sha256: str,
                             expected_source_rows: int,
                             feature_experiment_id: str = "baseline-v1",
+                            feature_store_reuse_sha256: str | None = None,
                             quality_recovery_checkpoint_sha256: str | None = None,
                             ) -> ExecutionApproval:
     """Fail closed on an absent, altered or mismatched external approval record."""
@@ -97,6 +105,8 @@ def load_execution_approval(path: Path, *, expected_record_sha256: str,
         raise PermissionError("Dataset rights, revision, source or split not approved")
     if record.feature_experiment_id != feature_experiment_id:
         raise PermissionError("Feature experiment is not approved")
+    if record.feature_store_reuse_sha256 != feature_store_reuse_sha256:
+        raise PermissionError("Feature Store reuse is not approved")
     if (record.quality_recovery_checkpoint_sha256
         != quality_recovery_checkpoint_sha256):
         raise PermissionError("Quality recovery checkpoint is not approved")

@@ -39,18 +39,26 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
                               python_executable: Path = Path(sys.executable),
                               quality_experiment: bool = False,
                               quality_recovery_checkpoint_path: Path | None = None,
+                              feature_store_reuse_path: Path | None = None,
+                              feature_store_reuse_sha256: str | None = None,
                               ) -> dict:
     """Enforce an aggregate guard around the existing approved pipeline."""
     root = Path(__file__).resolve().parents[3]
     private_root = root / "data/experiments"
     if (type(quality_experiment) is not bool
-        or (quality_recovery_checkpoint_path is not None and not quality_experiment)):
+        or (quality_recovery_checkpoint_path is not None and not quality_experiment)
+        or (feature_store_reuse_path is None) !=
+        (feature_store_reuse_sha256 is None)
+        or (feature_store_reuse_path is not None and not quality_experiment)):
         raise ValueError("Invalid PaySim experiment mode")
     experiment_id = EXPERIMENT_ID if quality_experiment else "baseline-v1"
     recovery_sha = (sha256_file(quality_recovery_checkpoint_path)
                     if quality_recovery_checkpoint_path is not None else None)
     if (not run_root.resolve().is_relative_to(private_root.resolve())
-        or run_root.exists() or not python_executable.is_file()):
+        or run_root.exists() or not python_executable.is_file()
+        or (feature_store_reuse_path is not None and
+            not feature_store_reuse_path.resolve().is_relative_to(
+                private_root.resolve()))):
         raise ValueError("A fresh private PaySim run directory and runtime are required")
     manifest = DatasetManifest.model_validate_json(
         (root / "configs/datasets/manifests/paysim-v2.json").read_text(encoding="utf-8")
@@ -67,6 +75,7 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
         source_file_sha256=windows.source_file_sha256,
         expected_source_rows=windows.expected_source_rows,
         feature_experiment_id=experiment_id,
+        feature_store_reuse_sha256=feature_store_reuse_sha256,
         quality_recovery_checkpoint_sha256=recovery_sha,
     )
     if quality_experiment:
@@ -97,6 +106,12 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
                                 "--untracked-files=no"],
                                cwd=root, text=True).strip():
         raise PermissionError("Approved research requires a clean code revision")
+    external_store_bytes = (
+        (feature_store_reuse_path.parent / "features.sqlite3").stat().st_size
+        if feature_store_reuse_path is not None else 0
+    )
+    if external_store_bytes >= approval.max_scratch_mb * 1024 * 1024:
+        raise RuntimeError("Reused Feature Store consumes approved scratch budget")
 
     run_root.mkdir(parents=True)
     incomplete = run_root / "INCOMPLETE_CONTROLLER"
@@ -111,6 +126,10 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
         "output_dir": str(run_root / "research"),
         "nonce": nonce,
         "quality_experiment": quality_experiment,
+        "feature_store_reuse_path": (
+            str(feature_store_reuse_path.resolve())
+            if feature_store_reuse_path is not None else None),
+        "feature_store_reuse_sha256": feature_store_reuse_sha256,
         "quality_recovery_checkpoint_path": (
             str(quality_recovery_checkpoint_path.resolve())
             if quality_recovery_checkpoint_path is not None else None),
@@ -129,6 +148,7 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
                 (str(python_executable), "-m", "fraudguard.benchmark.research_controller",
                  "--child", str(request_path)),
                 scratch=run_root, limits=limits, environment=environment,
+                external_scratch_bytes=external_store_bytes,
                 log_path=run_root / "controller-worker.log",
                 trace_path=run_root / "controller-resource-trace.jsonl",
                 require_process_tree=True,
@@ -142,6 +162,8 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
             or len(report.get("folds", ())) != 5
             or report.get("holdout_evaluated") is not False
             or report.get("feature_experiment_id") != experiment_id
+            or report.get("feature_store_reuse_sha256") !=
+            feature_store_reuse_sha256
             or report.get("quality_recovery_checkpoint_sha256") != recovery_sha):
             raise RuntimeError("Controlled PaySim report violates approved scope")
         if quality_experiment and any(
@@ -161,6 +183,7 @@ def execute_supervised_paysim(source: Path, *, approval_path: Path,
                                 "initial_available_ram_mb": INITIAL_AVAILABLE_RAM_MB,
                                 "min_available_ram_mb": MIN_AVAILABLE_RAM_MB,
                                 "scratch_mb": approval.max_scratch_mb,
+                                "external_store_bytes_in_scratch": external_store_bytes,
                                 "pipeline_seconds": approval.max_pipeline_seconds},
                      "measured": asdict(measured), "code_revision": revision}
         (run_root / "controller-result.json").write_text(
@@ -186,6 +209,10 @@ def _child(request_path: Path) -> None:
         python_executable=Path(sys.executable),
         _controller_nonce=request["nonce"],
         quality_experiment=request.get("quality_experiment", False),
+        feature_store_reuse_path=(
+            Path(request["feature_store_reuse_path"])
+            if request.get("feature_store_reuse_path") else None),
+        feature_store_reuse_sha256=request.get("feature_store_reuse_sha256"),
         quality_recovery_checkpoint_path=(
             Path(request["quality_recovery_checkpoint_path"])
             if request.get("quality_recovery_checkpoint_path") else None),

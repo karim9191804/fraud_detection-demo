@@ -20,6 +20,7 @@ from fraudguard.benchmark.disk_temporal import (
     plan_disk_temporal,
 )
 from fraudguard.benchmark.execution_runtime import WorkerLimits
+from fraudguard.benchmark.feature_store_reuse import open_verified_paysim_store
 from fraudguard.benchmark.indexed_store import ClassSupport, IndexedFeatureStore
 from fraudguard.benchmark.matrix_store import materialize_partition
 from fraudguard.benchmark.metrics import evaluate_cohorts, summarize_fold_stability
@@ -304,6 +305,8 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                               _controller_nonce: str | None = None,
                               quality_experiment: bool = False,
                               quality_recovery_checkpoint_path: Path | None = None,
+                              feature_store_reuse_path: Path | None = None,
+                              feature_store_reuse_sha256: str | None = None,
                               ) -> dict:
     """Run at most one validated dataset; never score the final holdout."""
     if dataset_id not in DATASET_NAMES:
@@ -312,6 +315,9 @@ def execute_approved_research(dataset_id: str, source: Path, *,
         quality_experiment and dataset_id != "paysim-v2"
     ) or (
         quality_recovery_checkpoint_path is not None and not quality_experiment
+    ) or (
+        (feature_store_reuse_path is None) != (feature_store_reuse_sha256 is None)
+        or feature_store_reuse_path is not None and not quality_experiment
     ):
         raise ValueError("PaySim quality experiment requires PaySim source")
     experiment_id = EXPERIMENT_ID if quality_experiment else "baseline-v1"
@@ -334,6 +340,7 @@ def execute_approved_research(dataset_id: str, source: Path, *,
         source_file_sha256=windows.source_file_sha256,
         expected_source_rows=windows.expected_source_rows,
         feature_experiment_id=experiment_id,
+        feature_store_reuse_sha256=feature_store_reuse_sha256,
         quality_recovery_checkpoint_sha256=recovery_sha,
     )
     _require_dataset_execution_policy(dataset_id, _controller_nonce)
@@ -396,18 +403,24 @@ def execute_approved_research(dataset_id: str, source: Path, *,
             encoding="utf-8",
         )
         supervisor.start()
-        with IndexedFeatureStore(output_dir / "features.sqlite3", dataset_id,
-                                 windows.source_file_sha256) as store:
-            receipt = store.ingest(
-                _source_rows(dataset_id, source, windows.source_file_sha256),
-                ScalableFeatureConfig(dataset_id, windows.source_file_sha256,
-                                      source_is_ordered=dataset_id != "ibm-aml-hi-small-v8",
-                                      feature_set_id=("paysim-quality-v2"
-                                                      if quality_experiment else
-                                                      "baseline-v1")),
-                expected_source_rows=windows.expected_source_rows,
-                temp_directory=output_dir,
-            )
+        store_context = (open_verified_paysim_store(
+            feature_store_reuse_path, expected_sha256=feature_store_reuse_sha256,
+            root=root, source_sha256=windows.source_file_sha256,
+            temporal_config_id=windows.identity,
+        ) if feature_store_reuse_path is not None else IndexedFeatureStore(
+            output_dir / "features.sqlite3", dataset_id, windows.source_file_sha256))
+        with store_context as store:
+            receipt = (store.receipt if feature_store_reuse_path is not None else
+                       store.ingest(
+                           _source_rows(dataset_id, source, windows.source_file_sha256),
+                           ScalableFeatureConfig(
+                               dataset_id, windows.source_file_sha256,
+                               source_is_ordered=dataset_id != "ibm-aml-hi-small-v8",
+                               feature_set_id=("paysim-quality-v2" if quality_experiment
+                                               else "baseline-v1")),
+                           expected_source_rows=windows.expected_source_rows,
+                           temp_directory=output_dir,
+                       ))
             plan = plan_disk_temporal(store, windows)
             if quality_experiment and (
                 len(plan.folds) != 5
@@ -442,6 +455,7 @@ def execute_approved_research(dataset_id: str, source: Path, *,
                       "dataset_manifest_id": manifest.identity,
                       "source_file_sha256": receipt.source_file_sha256,
                       "feature_experiment_id": experiment_id,
+                      "feature_store_reuse_sha256": feature_store_reuse_sha256,
                       "quality_recovery_checkpoint_sha256": recovery_sha,
                       "feature_set_id": receipt.feature_set_id,
                       "ingestion_receipt": asdict(receipt),
